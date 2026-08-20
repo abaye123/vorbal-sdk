@@ -1,0 +1,290 @@
+import { randomUUID } from 'node:crypto'
+import { VoiceTimeoutError } from './errors.js'
+import type { EventOf, VoiceEvent, VoiceEventName } from './webhooks/events.js'
+import { operationIdOf, sessionUuidOf } from './webhooks/normalise.js'
+
+/**
+ * Fans an event received by one instance out to all of them.
+ *
+ * Needed only when more than one process serves the same webhook URL: the
+ * command may be sent by instance A while the load balancer delivers the
+ * webhook to instance B, leaving A waiting forever.
+ *
+ * Durability is deliberately not required. Waits are short, and if the waiting
+ * process dies its promise dies with it, so there is nobody left to deliver to.
+ * Plain pub/sub is the right shape.
+ */
+export interface EventTransport {
+  publish(event: VoiceEvent): void | Promise<void>
+  subscribe(handler: (event: VoiceEvent) => void): void | Promise<void>
+  close?(): void | Promise<void>
+}
+
+/**
+ * Claims a delivery so it is processed exactly once.
+ *
+ * Unlike the transport this *does* need durability: a redelivery can arrive
+ * minutes after the original, and the docs ask for claims to be retained for
+ * at least 24 hours.
+ *
+ * `in_progress` exists so a handler can answer `425 Too Early` when another
+ * worker currently holds the same delivery, which is the behaviour the
+ * platform documents.
+ */
+export interface DedupStore {
+  claim(key: string): 'claimed' | 'duplicate' | 'in_progress' | Promise<'claimed' | 'duplicate' | 'in_progress'>
+  /** Marks a claim complete so it is not retried. */
+  complete?(key: string): void | Promise<void>
+  /** Releases a claim so delivery can be retried after a failure. */
+  release?(key: string): void | Promise<void>
+}
+
+/** Single-process deduplication. Adequate until you run more than one instance. */
+export class MemoryDedupStore implements DedupStore {
+  #seen = new Map<string, number>()
+  #ttlMs: number
+
+  constructor(ttlMs = 24 * 60 * 60 * 1000) {
+    this.#ttlMs = ttlMs
+  }
+
+  claim(key: string): 'claimed' | 'duplicate' {
+    const now = Date.now()
+    if (this.#seen.size > 5000) {
+      for (const [seenKey, at] of this.#seen) {
+        if (now - at > this.#ttlMs) this.#seen.delete(seenKey)
+      }
+    }
+    if (this.#seen.has(key)) return 'duplicate'
+    this.#seen.set(key, now)
+    return 'claimed'
+  }
+
+  release(key: string): void {
+    this.#seen.delete(key)
+  }
+}
+
+export interface WaitOptions {
+  /** Match events carrying this correlation id. */
+  operationId?: string | null
+  /** Match events for this session. Used for events that omit a correlation id. */
+  sessionUuid?: string | null
+  /** Event names that settle the wait successfully. */
+  resolveOn: readonly VoiceEventName[]
+  /** Event names that settle it as a failure. */
+  rejectOn?: readonly VoiceEventName[]
+  /** Defaults to 60 seconds. A local timeout does not cancel remote processing. */
+  timeoutMs?: number
+}
+
+type Listener = (event: VoiceEvent) => void
+
+interface Waiter {
+  id: string
+  options: WaitOptions
+  settle: (event: VoiceEvent, rejected: boolean) => void
+}
+
+/**
+ * Correlates commands with the webhooks that report their outcome.
+ *
+ * The router receives events from your webhook handler and hands them to
+ * whoever is waiting. It cannot receive webhooks itself, which is why the
+ * wiring between the two is explicit.
+ */
+export class EventRouter {
+  #listeners = new Map<string, Set<Listener>>()
+  #waiters = new Set<Waiter>()
+  #transport: EventTransport | undefined
+  #defaultTimeoutMs: number
+
+  constructor(options: { transport?: EventTransport; defaultTimeoutMs?: number } = {}) {
+    this.#defaultTimeoutMs = options.defaultTimeoutMs ?? 60_000
+    if (options.transport) {
+      this.#transport = options.transport
+      // Events published by any instance, including this one, arrive here.
+      void options.transport.subscribe((event) => this.#deliver(event))
+    }
+  }
+
+  /**
+   * Feeds a verified event in.
+   *
+   * Call this only after the signature and the `aud` claim have been checked
+   * and the delivery has been deduplicated. The bundled handler does all three.
+   */
+  async dispatch(event: VoiceEvent): Promise<void> {
+    if (this.#transport) {
+      // Let the transport fan out; #deliver runs when it comes back around,
+      // so an event is never delivered twice on the publishing instance.
+      await this.#transport.publish(event)
+      return
+    }
+    this.#deliver(event)
+  }
+
+  /** Subscribes to an event by name, with the payload narrowed to that event. */
+  on<N extends VoiceEventName>(name: N, listener: (event: EventOf<N>) => void): () => void {
+    return this.#addListener(name, listener as Listener)
+  }
+
+  /** Subscribes to every event, including ones the library does not model. */
+  onAny(listener: Listener): () => void {
+    return this.#addListener('*', listener)
+  }
+
+  #addListener(key: string, listener: Listener): () => void {
+    let set = this.#listeners.get(key)
+    if (!set) {
+      set = new Set()
+      this.#listeners.set(key, set)
+    }
+    set.add(listener)
+    return () => {
+      set.delete(listener)
+      if (set.size === 0) this.#listeners.delete(key)
+    }
+  }
+
+  /**
+   * Registers a wait and only then runs the command.
+   *
+   * This ordering is the whole point. The platform can emit the terminal event
+   * before the HTTP response for the command has even been read, so registering
+   * afterwards loses the race intermittently, under load, in production.
+   *
+   * @param send receives the correlation id to attach to the command
+   */
+  async runCommand<T extends VoiceEvent = VoiceEvent>(
+    send: (operationId: string) => Promise<unknown>,
+    options: Omit<WaitOptions, 'operationId'> & { operationId?: string },
+  ): Promise<T> {
+    const operationId = options.operationId ?? randomUUID()
+    const wait = this.waitFor<T>({ ...options, operationId })
+
+    try {
+      await send(operationId)
+    } catch (cause) {
+      wait.cancel()
+      throw cause
+    }
+    return wait.promise
+  }
+
+  /**
+   * Waits for a matching event.
+   *
+   * Returns the promise alongside a `cancel` so a caller that fails to dispatch
+   * its command can tear the wait down instead of leaking it until timeout.
+   */
+  waitFor<T extends VoiceEvent = VoiceEvent>(
+    options: WaitOptions,
+  ): { promise: Promise<T>; cancel: () => void } {
+    const timeoutMs = options.timeoutMs ?? this.#defaultTimeoutMs
+    let waiter: Waiter
+    let timer: ReturnType<typeof setTimeout>
+
+    const promise = new Promise<T>((resolve, reject) => {
+      const finish = (event: VoiceEvent, rejected: boolean) => {
+        clearTimeout(timer)
+        this.#waiters.delete(waiter)
+        if (rejected) {
+          reject(new VoiceCommandFailedError(event))
+        } else {
+          resolve(event as T)
+        }
+      }
+
+      waiter = { id: randomUUID(), options, settle: finish }
+      this.#waiters.add(waiter)
+
+      timer = setTimeout(() => {
+        this.#waiters.delete(waiter)
+        reject(
+          new VoiceTimeoutError(
+            `Timed out after ${timeoutMs} ms waiting for ${options.resolveOn.join(' or ')}`,
+            { operationId: options.operationId ?? null, waitedMs: timeoutMs },
+          ),
+        )
+      }, timeoutMs)
+      // A pending wait should not by itself keep the process alive.
+      timer.unref?.()
+    })
+
+    return {
+      promise,
+      cancel: () => {
+        clearTimeout(timer!)
+        this.#waiters.delete(waiter!)
+      },
+    }
+  }
+
+  /** Number of waits currently outstanding. Useful in tests and health checks. */
+  get pendingWaits(): number {
+    return this.#waiters.size
+  }
+
+  async close(): Promise<void> {
+    this.#waiters.clear()
+    this.#listeners.clear()
+    await this.#transport?.close?.()
+  }
+
+  #deliver(event: VoiceEvent): void {
+    for (const waiter of [...this.#waiters]) {
+      if (!matches(event, waiter.options)) continue
+      const rejected = (waiter.options.rejectOn ?? []).includes(event.event as VoiceEventName)
+      const resolved = waiter.options.resolveOn.includes(event.event as VoiceEventName)
+      if (rejected || resolved) waiter.settle(event, rejected)
+    }
+
+    for (const listener of this.#listeners.get(event.event) ?? []) safely(listener, event)
+    for (const listener of this.#listeners.get('*') ?? []) safely(listener, event)
+  }
+}
+
+/**
+ * A wait settled on an event listed in `rejectOn`.
+ *
+ * The command was accepted and then failed; the event holds the reason.
+ */
+export class VoiceCommandFailedError extends Error {
+  readonly event: VoiceEvent
+
+  constructor(event: VoiceEvent) {
+    const reason =
+      (event as { reason?: string }).reason ??
+      (event as { error?: string }).error ??
+      event.event
+    super(`Command failed: ${reason}`)
+    this.name = 'VoiceCommandFailedError'
+    this.event = event
+  }
+}
+
+/**
+ * An event matches a wait when the correlation lines up.
+ *
+ * Correlation id is preferred. Session is the fallback for events that carry no
+ * id at all, such as `session.answered` and `session.ended`.
+ */
+function matches(event: VoiceEvent, options: WaitOptions): boolean {
+  if (options.operationId) {
+    const eventOperation = operationIdOf(event)
+    if (eventOperation) return eventOperation === options.operationId
+    // Falls through: the event has no id, so try the session instead.
+  }
+  if (options.sessionUuid) return sessionUuidOf(event) === options.sessionUuid
+  return false
+}
+
+function safely(listener: Listener, event: VoiceEvent): void {
+  try {
+    const result = listener(event) as unknown
+    if (result instanceof Promise) result.catch(() => {})
+  } catch {
+    // One bad listener must not stop the others or the waiters.
+  }
+}

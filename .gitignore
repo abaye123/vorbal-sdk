@@ -1,0 +1,9 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+*.log
+.DS_Store
+
+# תמונת מצב של החוזה נשמרת בכוונה בריפו, ראה scripts/check-contract.mjs
+!contract/
