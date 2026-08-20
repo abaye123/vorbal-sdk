@@ -45,8 +45,12 @@ export function expressWebhooks(options: HandlerOptions) {
       res.status(result.status).json(result.body)
     } catch (cause) {
       // A non-2xx makes the platform retry, which is what we want when our own
-      // processing threw rather than the delivery being bad.
-      next?.(cause) ?? res.status(500).json({ ok: false, error: 'handler_error' })
+      // processing threw rather than the delivery being bad. Prefer express's
+      // error pipeline when there is one, and answer directly only when the
+      // middleware was invoked without a `next`, so the request never gets two
+      // responses.
+      if (typeof next === 'function') next(cause)
+      else res.status(500).json({ ok: false, error: 'handler_error' })
     }
   }
 }

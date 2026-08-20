@@ -7,6 +7,7 @@ export default defineConfig({
     express: 'src/adapters/express.ts',
     fastify: 'src/adapters/fastify.ts',
     redis: 'src/adapters/redis.ts',
+    tts: 'src/tts.ts',
   },
   format: ['esm', 'cjs'],
   dts: true,

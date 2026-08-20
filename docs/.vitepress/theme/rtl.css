@@ -1,0 +1,251 @@
+/*
+ * Right-to-left corrections for the default VitePress theme.
+ *
+ * VitePress sets `<html dir="rtl">` from the locale, which flips text and
+ * inline flow for free. What it does not flip is anything positioned with
+ * physical `left`/`right` or spaced with physical margins and paddings, and the
+ * default theme uses those in a handful of places. Each rule below fixes one.
+ *
+ * The rules are scoped to `[dir='rtl']` so the English side is untouched.
+ */
+
+/* ---------------------------------------------------------------- sidebar */
+
+/*
+ * The sidebar is `position: fixed; left: 0` with a `translateX` transition for
+ * the mobile drawer. Both have to be mirrored, or the panel sits on top of the
+ * content and slides in from the wrong edge.
+ */
+[dir='rtl'] .VPSidebar {
+  left: auto;
+  right: 0;
+  transform: translateX(100%);
+}
+
+[dir='rtl'] .VPSidebar.open {
+  transform: translateX(0);
+}
+
+@media (min-width: 960px) {
+  [dir='rtl'] .VPSidebar {
+    transform: translateX(0);
+    padding-left: 32px;
+    padding-right: max(32px, calc((100% - (var(--vp-layout-max-width) - 64px)) / 2));
+  }
+}
+
+/* The content column is offset by the sidebar width on the wrong side. */
+@media (min-width: 960px) {
+  [dir='rtl'] .VPContent.has-sidebar {
+    margin-left: 0;
+    margin-right: var(--vp-sidebar-width);
+    padding-right: 0;
+    padding-left: 32px;
+  }
+}
+
+@media (min-width: 1440px) {
+  [dir='rtl'] .VPContent.has-sidebar {
+    margin-right: calc((100vw - var(--vp-layout-max-width)) / 2 + var(--vp-sidebar-width));
+    padding-left: 32px;
+  }
+}
+
+/* The active-item marker and the group indent are physical. */
+[dir='rtl'] .VPSidebarItem.level-0 .items,
+[dir='rtl'] .VPSidebarItem.level-1 .items,
+[dir='rtl'] .VPSidebarItem.level-2 .items,
+[dir='rtl'] .VPSidebarItem.level-3 .items,
+[dir='rtl'] .VPSidebarItem.level-4 .items {
+  border-left: none;
+  border-right: 1px solid var(--vp-c-divider);
+  padding-left: 0;
+  padding-right: 16px;
+}
+
+[dir='rtl'] .VPSidebarItem .caret {
+  margin-right: -7px;
+  margin-left: 0;
+  left: auto;
+  right: -18px;
+}
+
+/* --------------------------------------------------------- outline / aside */
+
+/*
+ * The outline sits in the right margin in LTR and needs the left one here.
+ * Its own active marker is a left border, which becomes a right border.
+ */
+@media (min-width: 1280px) {
+  [dir='rtl'] .VPDoc:not(.has-sidebar) .aside,
+  [dir='rtl'] .VPDoc .aside {
+    order: -1;
+    padding-left: 0;
+    padding-right: 32px;
+  }
+}
+
+[dir='rtl'] .VPDocAsideOutline .outline-marker {
+  left: auto;
+  right: -1px;
+}
+
+[dir='rtl'] .VPDocAsideOutline .content {
+  border-left: none;
+  border-right: 1px solid var(--vp-c-divider);
+  padding-left: 0;
+  padding-right: 16px;
+}
+
+[dir='rtl'] .VPDocAsideOutline .outline-link {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+[dir='rtl'] .outline-title {
+  text-align: right;
+}
+
+/* ------------------------------------------------------------------- code */
+
+/*
+ * Code stays left-to-right, always. A shell command or a TypeScript snippet
+ * rendered RTL reorders punctuation at the line edges and becomes wrong, not
+ * merely ugly: `foo(bar);` can render as `;(foo(bar`.
+ */
+[dir='rtl'] div[class*='language-'],
+[dir='rtl'] .vp-code-group,
+[dir='rtl'] pre,
+[dir='rtl'] code {
+  direction: ltr;
+  text-align: left;
+}
+
+/*
+ * Inline code inside a Hebrew sentence is the one exception to "code is LTR":
+ * it must stay in the RTL flow so it lands in the right place in the sentence,
+ * while its own contents render LTR. `unicode-bidi: isolate` gives exactly
+ * that, and it is what keeps `await call.answer()` from dragging the trailing
+ * punctuation of a Hebrew sentence to the wrong side.
+ */
+[dir='rtl'] :not(pre) > code {
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: initial;
+}
+
+/* The copy button and the language label are absolutely positioned. */
+[dir='rtl'] div[class*='language-'] > button.copy {
+  direction: ltr;
+  left: 10px;
+  right: auto;
+}
+
+[dir='rtl'] div[class*='language-'] > span.lang {
+  left: 12px;
+  right: auto;
+}
+
+[dir='rtl'] div[class*='language-'] > button.copy + span.lang {
+  left: 44px;
+  right: auto;
+}
+
+/* Line numbers, when enabled, belong on the left with the code. */
+[dir='rtl'] .vp-doc div[class*='language-'] .line-numbers-wrapper {
+  left: 0;
+  right: auto;
+  border-right: none;
+  border-left: 1px solid var(--vp-code-block-divider-color);
+}
+
+/* ------------------------------------------------------------ prose bits */
+
+/* Blockquote and custom-container accents are left borders by default. */
+[dir='rtl'] .vp-doc blockquote {
+  border-left: none;
+  border-right: 2px solid var(--vp-c-divider);
+  padding-left: 0;
+  padding-right: 16px;
+}
+
+[dir='rtl'] .custom-block {
+  border-left: none;
+  border-right: 4px solid transparent;
+}
+
+[dir='rtl'] .custom-block.tip {
+  border-right-color: var(--vp-c-tip-1);
+}
+[dir='rtl'] .custom-block.warning {
+  border-right-color: var(--vp-c-warning-1);
+}
+[dir='rtl'] .custom-block.danger {
+  border-right-color: var(--vp-c-danger-1);
+}
+
+/*
+ * List markers. `dir=rtl` moves them to the right, but the default theme's
+ * explicit `padding-left` on lists leaves a gap on the wrong side.
+ */
+[dir='rtl'] .vp-doc ul,
+[dir='rtl'] .vp-doc ol {
+  padding-left: 0;
+  padding-right: 1.25rem;
+}
+
+/*
+ * Tables. Cells inherit the RTL direction correctly, but a table whose cells
+ * are mostly code or identifiers reads better with the header aligned to the
+ * start edge rather than centred, which is the theme default in some cases.
+ */
+[dir='rtl'] .vp-doc th,
+[dir='rtl'] .vp-doc td {
+  text-align: right;
+}
+
+/* Header anchors hang off the start edge. */
+[dir='rtl'] .vp-doc .header-anchor {
+  left: auto;
+  right: 0;
+  margin-left: 0;
+  margin-right: -0.87em;
+}
+
+[dir='rtl'] .vp-doc h1:hover .header-anchor,
+[dir='rtl'] .vp-doc h2:hover .header-anchor,
+[dir='rtl'] .vp-doc h3:hover .header-anchor,
+[dir='rtl'] .vp-doc h4:hover .header-anchor {
+  opacity: 1;
+}
+
+/* ------------------------------------------------------- nav and footer */
+
+[dir='rtl'] .VPNavBarTitle {
+  margin-right: 0;
+}
+
+[dir='rtl'] .VPDocFooter .prev-link,
+[dir='rtl'] .VPDocFooter .next-link {
+  text-align: start;
+}
+
+/*
+ * The prev/next pair is laid out with the next link pushed to the right. In
+ * RTL that has to become the left, and `flex-direction: row-reverse` handles
+ * both the order and the alignment in one move.
+ */
+[dir='rtl'] .VPDocFooter .pager {
+  direction: rtl;
+}
+
+/* Local search results and the input itself. */
+[dir='rtl'] .VPLocalSearchBox .search-bar,
+[dir='rtl'] .VPLocalSearchBox .search-input {
+  direction: rtl;
+  text-align: right;
+}
+
+[dir='rtl'] .VPLocalSearchBox .result .titles {
+  direction: rtl;
+}

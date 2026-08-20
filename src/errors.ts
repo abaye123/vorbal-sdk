@@ -104,7 +104,10 @@ export class VoiceUnavailableError extends VoiceError {}
 
 /** The request never reached the platform: DNS, TLS, socket, or timeout. */
 export class VoiceConnectionError extends VoiceError {
-  constructor(message: string, context: Omit<VoiceErrorContext, 'status' | 'body'> & { operationId?: string | null }) {
+  constructor(
+    message: string,
+    context: Omit<VoiceErrorContext, 'status' | 'body'> & { operationId?: string | null },
+  ) {
     super(message, { ...context, status: 0, body: { code: 'connection_error' } })
   }
 
@@ -132,9 +135,7 @@ export class VoiceTimeoutError extends Error {
  * Note the ordering: `room_full` is a 409 but deserves its own class because
  * it has no `retry_after` and is resolved by freeing a slot, not by waiting.
  */
-export function errorFromResponse(
-  context: VoiceErrorContext & { operationId?: string | null },
-): VoiceError {
+export function errorFromResponse(context: VoiceErrorContext & { operationId?: string | null }): VoiceError {
   const { status, body } = context
   const code = body?.code
   const message = describe(context)

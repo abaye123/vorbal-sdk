@@ -1,0 +1,50 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+
+  "entryPoints": [
+    "src/index.ts",
+    "src/webhooks/index.ts",
+    "src/adapters/express.ts",
+    "src/adapters/fastify.ts",
+    "src/adapters/redis.ts",
+    "src/tts.ts"
+  ],
+  "entryPointStrategy": "expand",
+  "tsconfig": "tsconfig.json",
+
+  "plugin": ["typedoc-plugin-markdown"],
+  "out": "docs/en/api",
+  "entryFileName": "index.md",
+
+  "readme": "none",
+  "githubPages": false,
+  "hidePageHeader": true,
+  "hideBreadcrumbs": true,
+  "useCodeBlocks": true,
+  "expandObjects": true,
+  "parametersFormat": "table",
+  "propertiesFormat": "list",
+  "enumMembersFormat": "table",
+  "typeDeclarationFormat": "table",
+  "indexFormat": "table",
+
+  "excludePrivate": true,
+  "excludeInternal": true,
+  "excludeExternals": true,
+
+  "sort": ["source-order"],
+
+  "navigation": {
+    "includeCategories": false,
+    "includeGroups": true
+  },
+
+  "gitRevision": "main",
+  "sourceLinkTemplate": "https://github.com/abaye123/telekesher-voice/blob/main/{path}#L{line}",
+
+  "validation": {
+    "notExported": true,
+    "invalidLink": true,
+    "notDocumented": false
+  }
+}

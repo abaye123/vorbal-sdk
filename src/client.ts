@@ -1,4 +1,5 @@
 import { Call, type CallDeps } from './call.js'
+import { Room, type RoomDeps } from './room.js'
 import { Transport, type TransportOptions } from './http.js'
 import {
   DtmfResource,
@@ -58,6 +59,11 @@ export class VoiceClient {
     this.events = options.events
   }
 
+  /** A handle for one room, with the awaiting API. */
+  room(roomId: string): Room {
+    return new Room(roomId, { rooms: this.rooms, router: this.events as RoomDeps['router'] })
+  }
+
   /** A handle for one call, with the awaiting API. */
   call(sessionUuid: SessionUuid): Call {
     return new Call(sessionUuid, {
@@ -86,5 +92,18 @@ export class VoiceClient {
       active.push(...sessions)
     }
     return active
+  }
+
+  /**
+   * Releases what the client holds so the process can exit.
+   *
+   * Only the router owns anything long-lived: listeners, outstanding waits and,
+   * when one is configured, a transport with an open subscription. The HTTP
+   * side is stateless between requests and needs no teardown. Pending waits are
+   * dropped rather than settled, because after `close()` nothing will ever feed
+   * them an event.
+   */
+  async close(): Promise<void> {
+    await this.events?.close()
   }
 }

@@ -1,0 +1,71 @@
+name: Contract drift
+
+# The platform ships breaking changes faster than a normal release cycle: in the
+# first two days of writing this library the media-asset endpoints were replaced
+# by plain URLs, and the correlation id moved into the `Operation-Id` header.
+# Running this on a schedule means the library learns about a change from a
+# failing job rather than from a caller whose calls stopped answering.
+
+on:
+  schedule:
+    # 06:00 UTC daily. Early enough to see a change before the working day.
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - run: npm ci
+
+      - id: contract
+        run: npm run check:contract
+
+      # A drift is news, not a defect, so it opens an issue instead of merely
+      # going red on a schedule nobody watches. `if: failure()` keeps the job's
+      # own failures (network, npm) from being reported as a contract change,
+      # since the step id is checked first.
+      - name: Report the drift
+        if: failure() && steps.contract.outcome == 'failure'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const title = 'Voice Platform contract drift detected'
+            const { data: existing } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              labels: 'contract-drift',
+            })
+            const body = [
+              'The published OpenAPI document no longer matches the committed fingerprint.',
+              '',
+              `Run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              '',
+              'Read the diff in the job log, decide whether the library needs to change,',
+              'then accept the new contract with `node scripts/check-contract.mjs --update`.',
+            ].join('\n')
+
+            if (existing.length > 0) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: existing[0].number,
+                body,
+              })
+            } else {
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title,
+                body,
+                labels: ['contract-drift'],
+              })
+            }

@@ -1,0 +1,8 @@
+node_modules/
+dist/
+coverage/
+package-lock.json
+
+# Generated from the upstream OpenAPI document; reformatting it would produce a
+# diff against the snapshot on every run.
+contract/openapi-fingerprint.json

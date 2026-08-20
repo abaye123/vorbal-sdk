@@ -82,7 +82,9 @@ describe('correlation', () => {
 
     const promise = router.runCommand(
       async (operationId) => {
-        await router.dispatch(event({ event: 'playback.failed', operationUuid: operationId, reason: 'file_not_found' }))
+        await router.dispatch(
+          event({ event: 'playback.failed', operationUuid: operationId, reason: 'file_not_found' }),
+        )
       },
       { resolveOn: ['playback.stopped'], rejectOn: ['playback.failed'] },
     )
@@ -95,9 +97,12 @@ describe('correlation', () => {
     const router = new EventRouter()
 
     await expect(
-      router.runCommand(async () => {
-        throw new Error('network down')
-      }, { resolveOn: ['playback.stopped'] }),
+      router.runCommand(
+        async () => {
+          throw new Error('network down')
+        },
+        { resolveOn: ['playback.stopped'] },
+      ),
     ).rejects.toThrow('network down')
 
     // A leaked wait would sit here until it timed out.
@@ -179,9 +184,12 @@ describe('gather', () => {
 
     const fakeFetch: typeof fetch = async (_url, init) => {
       const body = init?.body ? (JSON.parse(init.body as string) as Record<string, unknown>) : {}
-      const operationId = (init?.headers as Record<string, string>)['Operation-Id']!
+      const headers = (init?.headers ?? {}) as Record<string, string>
+      const operationId = headers['Operation-Id']!
       sent.push({ ...body, __operationId: operationId })
-      return new Response(JSON.stringify({ operation_uuid: operationId, status: 'in_progress' }), { status: 200 })
+      return new Response(JSON.stringify({ operation_uuid: operationId, status: 'in_progress' }), {
+        status: 200,
+      })
     }
 
     const client = new VoiceClient({
@@ -264,8 +272,62 @@ describe('gather', () => {
 
 describe('missing router', () => {
   it('explains the wiring instead of hanging forever', async () => {
-    const client = new VoiceClient({ appUuid: 'a', apiKey: 'b', fetch: (async () => new Response('{}')) as typeof fetch })
+    const client = new VoiceClient({
+      appUuid: 'a',
+      apiKey: 'b',
+      fetch: (async () => new Response('{}')) as typeof fetch,
+    })
 
     await expect(client.call('sess-1').answer()).rejects.toThrow(/requires an EventRouter/)
+  })
+})
+
+describe('cancellation', () => {
+  it('aborts a wait from outside via an AbortSignal', async () => {
+    const router = new EventRouter()
+    const controller = new AbortController()
+
+    const wait = router.waitFor({
+      operationId: 'op-1',
+      resolveOn: ['playback.stopped'],
+      timeoutMs: 60_000,
+      signal: controller.signal,
+    })
+    controller.abort()
+
+    // Same error as a timeout: the wait ended with no outcome while the command
+    // may still be running, so the caller recovers the same way either way.
+    await expect(wait.promise).rejects.toMatchObject({ name: 'VoiceTimeoutError', operationId: 'op-1' })
+    await expect(wait.promise).rejects.toThrow(/aborted/)
+    expect(router.pendingWaits).toBe(0)
+  })
+
+  it('rejects immediately when the signal is already aborted', async () => {
+    const router = new EventRouter()
+
+    const wait = router.waitFor({
+      sessionUuid: 'sess-1',
+      resolveOn: ['session.answered'],
+      signal: AbortSignal.abort(),
+    })
+
+    await expect(wait.promise).rejects.toMatchObject({ name: 'VoiceTimeoutError' })
+    expect(router.pendingWaits).toBe(0)
+  })
+
+  it('ignores an abort that arrives after the event did', async () => {
+    const router = new EventRouter()
+    const controller = new AbortController()
+
+    const wait = router.waitFor({
+      sessionUuid: 'sess-1',
+      resolveOn: ['session.answered'],
+      signal: controller.signal,
+    })
+    await router.dispatch(event({ event: 'session.answered', sessionUuid: 'sess-1' }))
+    // A shutdown racing a successful outcome must not turn it into a failure.
+    controller.abort()
+
+    await expect(wait.promise).resolves.toMatchObject({ event: 'session.answered' })
   })
 })

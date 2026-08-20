@@ -24,7 +24,10 @@ import type {
 } from './types.js'
 
 /** Options accepted by every command that maps onto one HTTP call. */
-export interface CommandOptions extends Pick<RequestOptions, 'operationId' | 'idempotencyKey' | 'timeoutMs'> {}
+export interface CommandOptions extends Pick<
+  RequestOptions,
+  'operationId' | 'idempotencyKey' | 'timeoutMs'
+> {}
 
 const cmd = (options?: CommandOptions): RequestOptions => ({ ...options })
 
@@ -80,9 +83,7 @@ export class SessionsResource {
 
   /** Hang up. Termination is reported by the deferred `session.ended` webhook. */
   hangup(uuid: SessionUuid, options?: CommandOptions): Promise<CommandAck> {
-    return this.t
-      .request<any>('DELETE', `/v1/sessions/${encodeURIComponent(uuid)}`, cmd(options))
-      .then(toAck)
+    return this.t.request<any>('DELETE', `/v1/sessions/${encodeURIComponent(uuid)}`, cmd(options)).then(toAck)
   }
 
   /**
@@ -102,6 +103,54 @@ export class SessionsResource {
     })
     return { sessionUuid: raw.session_uuid, status: raw.status }
   }
+
+  /**
+   * Create a standalone WebSocket session: a participant with no phone leg,
+   * existing only to bridge audio to your own server.
+   *
+   * Use this when your server should behave like a caller in its own right,
+   * for example an agent that moves between calls without reconnecting. It can
+   * join rooms and accepts the ordinary session commands. To attach your server
+   * to one existing call instead, create a sidecar relay.
+   *
+   * The session starts `connecting` and becomes `answered` once your server
+   * accepts the connection. Its life is bound to that socket: when the socket
+   * closes, the session ends.
+   */
+  async connectWebsocket(
+    options: StandaloneWebsocketOptions,
+    request?: CommandOptions,
+  ): Promise<SessionSummary> {
+    assertCanonicalWss(options.url)
+    const raw = await this.t.request<any>('POST', '/v1/sessions:connectWebsocket', {
+      ...cmd(request),
+      body: {
+        type: 'websocket',
+        websocket: {
+          url: options.url,
+          media_format: {
+            from_session: {
+              encoding: options.mediaFormat.fromSession.encoding,
+              sample_rate: options.mediaFormat.fromSession.sampleRate,
+            },
+            to_session: {
+              encoding: options.mediaFormat.toSession.encoding,
+              sample_rate: options.mediaFormat.toSession.sampleRate,
+            },
+          },
+          ...(options.connectionHeaders ? { connection_headers: options.connectionHeaders } : {}),
+          start_muted: Boolean(options.startMuted),
+        },
+      },
+    })
+    return toSessionSummary(raw)
+  }
+}
+
+/** Same audio and URL rules as a sidecar relay, minus the session to attach to. */
+export interface StandaloneWebsocketOptions extends Omit<RelayOptions, 'url'> {
+  /** Canonical `wss://host:443/path`, explicit port, no query string. */
+  url: string
 }
 
 function toSessionSummary(raw: any): SessionSummary {
@@ -138,7 +187,11 @@ export class PlaybackResource {
   async play(uuid: SessionUuid, source: PlaybackSource, options?: CommandOptions): Promise<CommandAck> {
     const body =
       source.type === 'files'
-        ? { type: 'files', urls: source.urls, ...(source.offsetMs !== undefined ? { offset_ms: source.offsetMs } : {}) }
+        ? {
+            type: 'files',
+            urls: source.urls,
+            ...(source.offsetMs !== undefined ? { offset_ms: source.offsetMs } : {}),
+          }
         : source.type === 'stream'
           ? { type: 'stream', url: source.url }
           : { type: 'silence' }
@@ -150,7 +203,10 @@ export class PlaybackResource {
       }
     }
     return this.t
-      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/playback/play`, { ...cmd(options), body })
+      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/playback/play`, {
+        ...cmd(options),
+        body,
+      })
       .then(toAck)
   }
 
@@ -221,7 +277,11 @@ export class DtmfResource {
    * the `status` on `digits.collected` and issue a fresh command if needed.
    * The high-level `call.gather()` does that for you.
    */
-  async collect(uuid: SessionUuid, options: CollectOptions = {}, request?: CommandOptions): Promise<CommandAck> {
+  async collect(
+    uuid: SessionUuid,
+    options: CollectOptions = {},
+    request?: CommandOptions,
+  ): Promise<CommandAck> {
     if (
       options.minDigits !== undefined &&
       options.maxDigits !== undefined &&
@@ -234,12 +294,16 @@ export class DtmfResource {
     if (options.minDigits !== undefined) body.min_digits = options.minDigits
     if (options.maxDigits !== undefined) body.max_digits = options.maxDigits
     if (options.firstDigitTimeoutMs !== undefined) body.first_digit_timeout_ms = options.firstDigitTimeoutMs
-    if (options.betweenDigitsTimeoutMs !== undefined) body.between_digits_timeout_ms = options.betweenDigitsTimeoutMs
+    if (options.betweenDigitsTimeoutMs !== undefined)
+      body.between_digits_timeout_ms = options.betweenDigitsTimeoutMs
     if (options.terminators?.length) body.terminators = options.terminators
     if (options.regex) body.validation = { regex: options.regex }
 
     return this.t
-      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/dtmf/collect`, { ...cmd(request), body })
+      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/dtmf/collect`, {
+        ...cmd(request),
+        body,
+      })
       .then(toAck)
   }
 
@@ -260,7 +324,11 @@ export class DtmfResource {
     const body = {
       sequence: sequence.map((item) =>
         item.type === 'key'
-          ? { type: 'key', digit: item.digit, ...(item.durationMs !== undefined ? { duration_ms: item.durationMs } : {}) }
+          ? {
+              type: 'key',
+              digit: item.digit,
+              ...(item.durationMs !== undefined ? { duration_ms: item.durationMs } : {}),
+            }
           : { type: 'wait', duration_ms: item.durationMs },
       ),
     }
@@ -286,7 +354,11 @@ export class RecordingResource {
    * the whole recording so far and a `liveUrl` for a live tail. Both are signed
    * and expire, by default 24 hours after the event.
    */
-  async start(uuid: SessionUuid, options: RecordingOptions = {}, request?: CommandOptions): Promise<CommandAck> {
+  async start(
+    uuid: SessionUuid,
+    options: RecordingOptions = {},
+    request?: CommandOptions,
+  ): Promise<CommandAck> {
     if (options.voiceActivity && !options.enableVoiceActivityEvents) {
       throw new TypeError('start(): voiceActivity requires enableVoiceActivityEvents to be true')
     }
@@ -301,7 +373,10 @@ export class RecordingResource {
       }
     }
     return this.t
-      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/recording/start`, { ...cmd(request), body })
+      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/recording/start`, {
+        ...cmd(request),
+        body,
+      })
       .then(toAck)
   }
 
@@ -378,6 +453,15 @@ export class RoomsResource {
     }
   }
 
+  /** Fetch one member. Useful to read a mute state without listing the room. */
+  async getMember(roomId: RoomId, sessionUuid: SessionUuid): Promise<RoomMember> {
+    const raw = await this.t.request<any>(
+      'GET',
+      `/api/v1/rooms/${encodeURIComponent(roomId)}/members/${encodeURIComponent(sessionUuid)}`,
+    )
+    return { uuid: raw.uuid ?? sessionUuid, muted: Boolean(raw.muted) }
+  }
+
   /**
    * Add a session to the room. A session already in another room is moved,
    * not rejected. Rejected with 409 `room_full` when the member cap is reached.
@@ -396,7 +480,11 @@ export class RoomsResource {
       .then((raw) => ({ roomId: raw.room_id, status: raw.status }))
   }
 
-  removeMember(roomId: RoomId, sessionUuid: SessionUuid, options?: CommandOptions): Promise<{ roomId: RoomId; status: string }> {
+  removeMember(
+    roomId: RoomId,
+    sessionUuid: SessionUuid,
+    options?: CommandOptions,
+  ): Promise<{ roomId: RoomId; status: string }> {
     return this.t
       .request<any>(
         'DELETE',
@@ -407,11 +495,19 @@ export class RoomsResource {
   }
 
   mute(sessionUuid: SessionUuid, options?: CommandOptions) {
-    return this.t.request<any>('POST', `/v1/sessions/${encodeURIComponent(sessionUuid)}/room/mute`, cmd(options))
+    return this.t.request<any>(
+      'POST',
+      `/v1/sessions/${encodeURIComponent(sessionUuid)}/room/mute`,
+      cmd(options),
+    )
   }
 
   unmute(sessionUuid: SessionUuid, options?: CommandOptions) {
-    return this.t.request<any>('POST', `/v1/sessions/${encodeURIComponent(sessionUuid)}/room/unmute`, cmd(options))
+    return this.t.request<any>(
+      'POST',
+      `/v1/sessions/${encodeURIComponent(sessionUuid)}/room/unmute`,
+      cmd(options),
+    )
   }
 
   /** Member volume is 1 to 9, where 5 is unchanged. Distinct from room playback volume. */
@@ -432,7 +528,7 @@ export class RoomsResource {
   /** Room playback additionally supports `loop`, which session playback does not. */
   async playbackPlay(
     roomId: RoomId,
-    source: (PlaybackSource & { type: 'files' | 'stream' }) | (PlayFilesLooping),
+    source: (PlaybackSource & { type: 'files' | 'stream' }) | PlayFilesLooping,
     options?: CommandOptions,
   ): Promise<CommandAck> {
     const body =
@@ -445,7 +541,10 @@ export class RoomsResource {
           }
         : { type: 'stream', url: source.url }
     return this.t
-      .request<any>('POST', `/api/v1/rooms/${encodeURIComponent(roomId)}/playback/play`, { ...cmd(options), body })
+      .request<any>('POST', `/api/v1/rooms/${encodeURIComponent(roomId)}/playback/play`, {
+        ...cmd(options),
+        body,
+      })
       .then(toAck)
   }
 
@@ -467,7 +566,11 @@ export class RoomsResource {
   }
 
   /** Room playback volume is 0 to 200, where 100 is unchanged. */
-  async setPlaybackVolume(roomId: RoomId, volume: RoomPlaybackVolume, options?: CommandOptions): Promise<CommandAck> {
+  async setPlaybackVolume(
+    roomId: RoomId,
+    volume: RoomPlaybackVolume,
+    options?: CommandOptions,
+  ): Promise<CommandAck> {
     if (!Number.isInteger(volume) || volume < 0 || volume > 200) {
       throw new VoiceValidationError('Room playback volume must be an integer between 0 and 200', {
         method: 'POST',
@@ -486,11 +589,19 @@ export class RoomsResource {
 
   /** Records the room mix. Start and stop share one rate-limit bucket. */
   startRecording(roomId: RoomId, options?: CommandOptions) {
-    return this.t.request<any>('POST', `/api/v1/rooms/${encodeURIComponent(roomId)}/playback/record`, cmd(options))
+    return this.t.request<any>(
+      'POST',
+      `/api/v1/rooms/${encodeURIComponent(roomId)}/playback/record`,
+      cmd(options),
+    )
   }
 
   stopRecording(roomId: RoomId, options?: CommandOptions) {
-    return this.t.request<any>('POST', `/api/v1/rooms/${encodeURIComponent(roomId)}/playback/record/stop`, cmd(options))
+    return this.t.request<any>(
+      'POST',
+      `/api/v1/rooms/${encodeURIComponent(roomId)}/playback/record/stop`,
+      cmd(options),
+    )
   }
 
   #roomSeek(roomId: RoomId, seekMs: number, options?: CommandOptions): Promise<CommandAck> {
@@ -509,7 +620,14 @@ export class RoomsResource {
   }
 }
 
-interface PlayFilesLooping {
+/**
+ * Room playback of files, which unlike session playback may loop.
+ *
+ * Exported because it appears in `RoomsResource.playbackPlay`'s signature: a
+ * type a caller can be handed but cannot name is a type they cannot store in a
+ * variable or wrap in a helper.
+ */
+export interface PlayFilesLooping {
   type: 'files'
   urls: string[]
   offsetMs?: number
@@ -536,8 +654,14 @@ export class RelayResource {
         body: {
           url: options.url,
           media_format: {
-            from_session: { encoding: options.mediaFormat.fromSession.encoding, sample_rate: options.mediaFormat.fromSession.sampleRate },
-            to_session: { encoding: options.mediaFormat.toSession.encoding, sample_rate: options.mediaFormat.toSession.sampleRate },
+            from_session: {
+              encoding: options.mediaFormat.fromSession.encoding,
+              sample_rate: options.mediaFormat.fromSession.sampleRate,
+            },
+            to_session: {
+              encoding: options.mediaFormat.toSession.encoding,
+              sample_rate: options.mediaFormat.toSession.sampleRate,
+            },
           },
           ...(options.connectionHeaders ? { connection_headers: options.connectionHeaders } : {}),
           start_muted: Boolean(options.startMuted),
@@ -571,7 +695,11 @@ export class RelayResource {
 
   #control(uuid: SessionUuid, action: string, options?: CommandOptions): Promise<CommandAck> {
     return this.t
-      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/websocket-relay/${action}`, cmd(options))
+      .request<any>(
+        'POST',
+        `/v1/sessions/${encodeURIComponent(uuid)}/websocket-relay/${action}`,
+        cmd(options),
+      )
       .then(toAck)
   }
 }
@@ -589,7 +717,8 @@ function assertCanonicalWss(url: string): void {
     throw new TypeError(`Relay URL is not a valid URL: ${url}`)
   }
   if (parsed.protocol !== 'wss:') throw new TypeError('Relay URL must use the wss:// scheme')
-  if (parsed.search) throw new TypeError('Relay URL must not carry a query string; use connectionHeaders instead')
+  if (parsed.search)
+    throw new TypeError('Relay URL must not carry a query string; use connectionHeaders instead')
 
   /**
    * The port has to be checked against the original string, not the parsed URL.

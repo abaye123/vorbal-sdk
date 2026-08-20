@@ -1,0 +1,14 @@
+Copyright (c) 2026 abaye123
+
+All rights reserved.
+
+This software is proprietary and unpublished. No permission is granted to use,
+copy, modify, merge, publish, distribute, sublicense or sell copies of it, and
+no such permission is implied by access to the source.
+
+This matches `"license": "UNLICENSED"` in package.json and is a deliberate
+placeholder rather than a final decision. It is the reversible choice: an open
+licence can replace it at any time, while code released under an open licence
+cannot be taken back. If the package is ever published, replace this file and
+the package.json field together - MIT is the convention for a client library of
+this kind.

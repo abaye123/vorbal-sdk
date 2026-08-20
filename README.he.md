@@ -2,7 +2,7 @@
 
 לקוח Node מוקלד ל-API הטלפוניה של Voice Platform.
 
-[English](./README.md) · [תיעוד](./docs/he/) · [Documentation](./docs/en/)
+[English](./README.md) · [תיעוד](https://abaye123.github.io/telekesher-voice/he/) · [Documentation](https://abaye123.github.io/telekesher-voice/en/)
 
 ```bash
 npm install @telekesher/voice
@@ -159,9 +159,14 @@ expressWebhooks({ appUuid, router: events, dedup: new RedisDedupStore({ client: 
 
 ```bash
 npm run build            # ESM + CJS + טיפוסים
-npm test                 # 43 בדיקות
+npm test                 # 116 בדיקות
+npm run test:coverage    # אותו דבר, עם דוח v8 ורצפה
 npm run typecheck
+npm run lint             # oxlint
+npm run format:check     # prettier
 npm run check:contract   # נכשל אם החוזה המפורסם זז מהתמונה השמורה
+npm run docs:dev         # האתר הדו-לשוני, עם ייחוס ה-API שנוצר מחדש
+npm run docs:build
 ```
 
 `check:contract` קיים כי החוזה הזה זז מהר. בתוך יומיים מכתיבת הספרייה, נכסי

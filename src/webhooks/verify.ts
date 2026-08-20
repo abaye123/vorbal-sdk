@@ -92,7 +92,9 @@ export class WebhookVerifier {
     if (this.#inflight) return this.#inflight
 
     this.#inflight = (async () => {
-      const response = await this.#fetch(this.#baseUrl + KEYS_PATH, { headers: { Accept: 'application/json' } })
+      const response = await this.#fetch(this.#baseUrl + KEYS_PATH, {
+        headers: { Accept: 'application/json' },
+      })
       if (!response.ok) throw new Error(`Fetching public keys failed with HTTP ${response.status}`)
       const payload = (await response.json()) as { keys?: Array<{ alg?: string; public_key?: string }> }
 
@@ -151,7 +153,11 @@ export class WebhookVerifier {
     try {
       keys = await this.refreshKeys()
     } catch (cause) {
-      return { ok: false, reason: 'keys_unavailable', detail: cause instanceof Error ? cause.message : String(cause) }
+      return {
+        ok: false,
+        reason: 'keys_unavailable',
+        detail: cause instanceof Error ? cause.message : String(cause),
+      }
     }
 
     const unusualId = webhookId.includes('.')

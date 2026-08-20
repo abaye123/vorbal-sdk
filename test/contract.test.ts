@@ -148,9 +148,9 @@ describe('local guards', () => {
       toSession: { encoding: 'pcm_s16le', sampleRate: 16000 },
     } as const
 
-    await expect(
-      client.relay.create('sess-1', { url: 'wss://host/path', mediaFormat }),
-    ).rejects.toThrow(/port explicitly/)
+    await expect(client.relay.create('sess-1', { url: 'wss://host/path', mediaFormat })).rejects.toThrow(
+      /port explicitly/,
+    )
 
     await expect(
       client.relay.create('sess-1', { url: 'wss://host:443/path?a=b', mediaFormat }),

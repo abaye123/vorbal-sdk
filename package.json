@@ -12,7 +12,9 @@
   "files": [
     "dist",
     "README.md",
-    "README.he.md"
+    "README.he.md",
+    "CHANGELOG.md",
+    "LICENSE"
   ],
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
@@ -42,6 +44,11 @@
       "types": "./dist/redis.d.ts",
       "import": "./dist/redis.js",
       "require": "./dist/redis.cjs"
+    },
+    "./tts": {
+      "types": "./dist/tts.d.ts",
+      "import": "./dist/tts.js",
+      "require": "./dist/tts.cjs"
     }
   },
   "scripts": {
@@ -50,12 +57,22 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "lint": "oxlint src test examples scripts docs/.vitepress",
+    "format": "prettier --write \"{src,test,examples,scripts}/**/*.{ts,mjs}\" \"*.config.ts\" \"docs/.vitepress/**/*.ts\"",
+    "format:check": "prettier --check \"{src,test,examples,scripts}/**/*.{ts,mjs}\" \"*.config.ts\" \"docs/.vitepress/**/*.ts\"",
     "check:contract": "node scripts/check-contract.mjs",
-    "prepublishOnly": "npm run typecheck && npm run test && npm run build"
+    "docs:api": "typedoc",
+    "docs:dev": "npm run docs:api && vitepress dev docs",
+    "docs:build": "npm run docs:api && vitepress build docs",
+    "docs:preview": "vitepress preview docs",
+    "prepublishOnly": "npm run lint && npm run typecheck && npm run test && npm run build"
   },
   "peerDependencies": {
     "express": ">=4",
     "fastify": ">=4",
+    "ffmpeg-static": ">=5",
+    "msedge-tts": ">=2",
     "redis": ">=4"
   },
   "peerDependenciesMeta": {
@@ -67,15 +84,47 @@
     },
     "redis": {
       "optional": true
+    },
+    "msedge-tts": {
+      "optional": true
+    },
+    "ffmpeg-static": {
+      "optional": true
     }
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
     "@types/node": "^24.0.0",
+    "@vitest/coverage-v8": "^2.1.9",
     "express": "^5.2.1",
+    "ffmpeg-static": "^5.3.0",
+    "msedge-tts": "^2.0.7",
+    "oxlint": "^1.79.0",
+    "prettier": "^3.9.6",
     "tsup": "^8.3.5",
     "tsx": "^4.23.12",
+    "typedoc": "^0.28.20",
+    "typedoc-plugin-markdown": "^4.12.0",
     "typescript": "~5.9.3",
+    "vitepress": "^1.6.4",
     "vitest": "^2.1.8"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/abaye123/telekesher-voice.git"
+  },
+  "homepage": "https://github.com/abaye123/telekesher-voice#readme",
+  "bugs": {
+    "url": "https://github.com/abaye123/telekesher-voice/issues"
+  },
+  "keywords": [
+    "voice",
+    "telephony",
+    "ivr",
+    "webhooks",
+    "telekesher",
+    "dtmf",
+    "sip"
+  ],
+  "author": "abaye123"
 }

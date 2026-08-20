@@ -2,7 +2,7 @@
 
 Typed Node client for the Voice Platform telephony API.
 
-[עברית](./README.he.md) · [Documentation](./docs/en/) · [תיעוד בעברית](./docs/he/)
+[עברית](./README.he.md) · [Documentation](https://abaye123.github.io/telekesher-voice/en/) · [תיעוד בעברית](https://abaye123.github.io/telekesher-voice/he/)
 
 ```bash
 npm install @telekesher/voice
@@ -166,9 +166,14 @@ expressWebhooks({ appUuid, router: events, dedup: new RedisDedupStore({ client: 
 
 ```bash
 npm run build            # ESM + CJS + types
-npm test                 # 43 tests
+npm test                 # 116 tests
+npm run test:coverage    # the same, with a v8 report and a floor
 npm run typecheck
+npm run lint             # oxlint
+npm run format:check     # prettier
 npm run check:contract   # fails if the published API drifted from the snapshot
+npm run docs:dev         # the bilingual site, with the API reference regenerated
+npm run docs:build
 ```
 
 `check:contract` exists because this contract moves quickly. Within two days of

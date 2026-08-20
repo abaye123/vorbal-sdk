@@ -7,3 +7,8 @@ coverage/
 
 # תמונת מצב של החוזה נשמרת בכוונה בריפו, ראה scripts/check-contract.mjs
 !contract/
+
+# תיעוד: ייחוס ה-API נוצר מ-TSDoc, והאתר נבנה ממנו. שניהם תוצרים.
+docs/en/api/
+docs/.vitepress/dist/
+docs/.vitepress/cache/

@@ -140,7 +140,17 @@ export class Transport {
           path,
           operationId,
         })
-        this.#report({ method, path, status: 0, ok: false, durationMs: Date.now() - startedAt, attempt, operationId, idempotencyKey, traceparent: null })
+        this.#report({
+          method,
+          path,
+          status: 0,
+          ok: false,
+          durationMs: Date.now() - startedAt,
+          attempt,
+          operationId,
+          idempotencyKey,
+          traceparent: null,
+        })
         if (attempt > maxRetries) break
         await sleep(backoffMs(attempt))
         continue
@@ -151,11 +161,28 @@ export class Transport {
       const payload = await readJson(response)
       const durationMs = Date.now() - startedAt
 
-      this.#report({ method, path, status: response.status, ok: response.ok, durationMs, attempt, operationId, idempotencyKey, traceparent })
+      this.#report({
+        method,
+        path,
+        status: response.status,
+        ok: response.ok,
+        durationMs,
+        attempt,
+        operationId,
+        idempotencyKey,
+        traceparent,
+      })
 
       if (response.ok) return (payload ?? {}) as T
 
-      const error = errorFromResponse({ method, path, status: response.status, body: payload, traceparent, operationId })
+      const error = errorFromResponse({
+        method,
+        path,
+        status: response.status,
+        body: payload,
+        traceparent,
+        operationId,
+      })
 
       if (error.retryable && attempt <= maxRetries) {
         lastError = error

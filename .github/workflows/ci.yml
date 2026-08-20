@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      # 20 is the floor declared in engines, 24 is what development runs on.
+      # Testing both catches accidental use of a newer built-in.
+      matrix:
+        node: ['20', '24']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run lint
+
+      - run: npm run format:check
+
+      - run: npm run typecheck
+
+      - run: npm run test:coverage
+
+      - run: npm run build
+
+      # The reference is generated, so a TSDoc mistake or an unexported type in
+      # a public signature should fail here rather than at publish time.
+      - run: npm run docs:api
+
+      # The build has to be importable both ways, since the package ships ESM
+      # and CJS side by side and a broken export map only shows up at require
+      # time. Cheap to check, expensive to discover from a bug report.
+      - name: Load the build in both module systems
+        run: |
+          node -e "import('./dist/index.js').then(m => { if (!m.VoiceClient) throw new Error('ESM export missing') })"
+          node -e "const m = require('./dist/index.cjs'); if (!m.VoiceClient) throw new Error('CJS export missing')"

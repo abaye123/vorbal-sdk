@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { VoiceTimeoutError } from './errors.js'
 import type { EventOf, VoiceEvent, VoiceEventName } from './webhooks/events.js'
-import { operationIdOf, sessionUuidOf } from './webhooks/normalise.js'
+import { operationIdOf, roomIdOf, sessionUuidOf } from './webhooks/normalise.js'
 
 /**
  * Fans an event received by one instance out to all of them.
@@ -32,7 +32,9 @@ export interface EventTransport {
  * platform documents.
  */
 export interface DedupStore {
-  claim(key: string): 'claimed' | 'duplicate' | 'in_progress' | Promise<'claimed' | 'duplicate' | 'in_progress'>
+  claim(
+    key: string,
+  ): 'claimed' | 'duplicate' | 'in_progress' | Promise<'claimed' | 'duplicate' | 'in_progress'>
   /** Marks a claim complete so it is not retried. */
   complete?(key: string): void | Promise<void>
   /** Releases a claim so delivery can be retried after a failure. */
@@ -70,15 +72,26 @@ export interface WaitOptions {
   operationId?: string | null
   /** Match events for this session. Used for events that omit a correlation id. */
   sessionUuid?: string | null
+  /** Match events for this room. Room lifecycle events carry no session at all. */
+  roomId?: string | null
   /** Event names that settle the wait successfully. */
   resolveOn: readonly VoiceEventName[]
   /** Event names that settle it as a failure. */
   rejectOn?: readonly VoiceEventName[]
   /** Defaults to 60 seconds. A local timeout does not cancel remote processing. */
   timeoutMs?: number
+  /**
+   * Cancels the wait from outside, e.g. when the caller that asked for it has
+   * gone away or a shutdown has begun.
+   *
+   * Like the timeout it is local only: aborting stops us listening, it does not
+   * stop the platform from carrying the command out.
+   */
+  signal?: AbortSignal
 }
 
-type Listener = (event: VoiceEvent) => void
+/** Receives every event, used by `onAny`. */
+export type Listener = (event: VoiceEvent) => void
 
 interface Waiter {
   id: string
@@ -182,13 +195,30 @@ export class EventRouter {
     options: WaitOptions,
   ): { promise: Promise<T>; cancel: () => void } {
     const timeoutMs = options.timeoutMs ?? this.#defaultTimeoutMs
+    /**
+     * A non-finite timeout makes `setTimeout` fire on the next tick after
+     * warning on stderr, so the wait would appear to time out instantly for no
+     * visible reason. Failing here names the argument instead.
+     */
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+      throw new TypeError(
+        `waitFor: timeoutMs must be a positive number, received ${String(options.timeoutMs)}`,
+      )
+    }
+    const signal = options.signal
     let waiter: Waiter
     let timer: ReturnType<typeof setTimeout>
+    let detachSignal = () => {}
 
     const promise = new Promise<T>((resolve, reject) => {
-      const finish = (event: VoiceEvent, rejected: boolean) => {
+      const stopWaiting = () => {
         clearTimeout(timer)
+        detachSignal()
         this.#waiters.delete(waiter)
+      }
+
+      const finish = (event: VoiceEvent, rejected: boolean) => {
+        stopWaiting()
         if (rejected) {
           reject(new VoiceCommandFailedError(event))
         } else {
@@ -200,7 +230,7 @@ export class EventRouter {
       this.#waiters.add(waiter)
 
       timer = setTimeout(() => {
-        this.#waiters.delete(waiter)
+        stopWaiting()
         reject(
           new VoiceTimeoutError(
             `Timed out after ${timeoutMs} ms waiting for ${options.resolveOn.join(' or ')}`,
@@ -210,12 +240,37 @@ export class EventRouter {
       }, timeoutMs)
       // A pending wait should not by itself keep the process alive.
       timer.unref?.()
+
+      if (signal) {
+        const startedAt = Date.now()
+        // Deliberately the same error as a timeout rather than a new class.
+        // Both mean the identical thing to a caller: the wait ended without an
+        // outcome, while the command may still be running on the platform, so
+        // the recovery is the same and existing `catch` blocks keep working.
+        // The message says which one happened.
+        const onAbort = () => {
+          stopWaiting()
+          reject(
+            new VoiceTimeoutError(
+              `Wait for ${options.resolveOn.join(' or ')} was aborted by its AbortSignal`,
+              { operationId: options.operationId ?? null, waitedMs: Date.now() - startedAt },
+            ),
+          )
+        }
+        if (signal.aborted) {
+          onAbort()
+        } else {
+          signal.addEventListener('abort', onAbort, { once: true })
+          detachSignal = () => signal.removeEventListener('abort', onAbort)
+        }
+      }
     })
 
     return {
       promise,
       cancel: () => {
         clearTimeout(timer!)
+        detachSignal()
         this.#waiters.delete(waiter!)
       },
     }
@@ -233,6 +288,10 @@ export class EventRouter {
   }
 
   #deliver(event: VoiceEvent): void {
+    // Settling a waiter removes it, and a listener it wakes may register a new
+    // wait. Iterating a snapshot keeps this delivery to the waiters that were
+    // already outstanding when it arrived, so the copy is deliberate.
+    // oxlint-disable-next-line unicorn/no-useless-spread
     for (const waiter of [...this.#waiters]) {
       if (!matches(event, waiter.options)) continue
       const rejected = (waiter.options.rejectOn ?? []).includes(event.event as VoiceEventName)
@@ -254,10 +313,7 @@ export class VoiceCommandFailedError extends Error {
   readonly event: VoiceEvent
 
   constructor(event: VoiceEvent) {
-    const reason =
-      (event as { reason?: string }).reason ??
-      (event as { error?: string }).error ??
-      event.event
+    const reason = (event as { reason?: string }).reason ?? (event as { error?: string }).error ?? event.event
     super(`Command failed: ${reason}`)
     this.name = 'VoiceCommandFailedError'
     this.event = event
@@ -277,6 +333,7 @@ function matches(event: VoiceEvent, options: WaitOptions): boolean {
     // Falls through: the event has no id, so try the session instead.
   }
   if (options.sessionUuid) return sessionUuidOf(event) === options.sessionUuid
+  if (options.roomId) return roomIdOf(event) === options.roomId
   return false
 }
 

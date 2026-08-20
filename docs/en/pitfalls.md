@@ -146,9 +146,13 @@ The relay is also a singleton: creating a second returns 409.
 
 ## Relay audio profiles are narrow
 
-`pcm_s16le` at 8000, 16000 or 24000 Hz, or `mulaw` at 8000 Hz. Earlier the
-contract accepted any multiple of 8 kHz up to 192 kHz. Each direction is chosen
-independently.
+`pcm_s16le` at 8000, 16000 or 24000 Hz. Earlier the contract accepted any
+multiple of 8 kHz up to 192 kHz. Each direction is chosen independently.
+
+`mulaw` at 8000 is announced in the changelog and the Formats page, and the type
+union accepts it, but as of 2026-08-20 the gateway rejects it during body
+validation with a flat `400 Invalid request body`. The published OpenAPI enum
+agrees with the gateway and lists `pcm_s16le` alone. Use `pcm_s16le`.
 
 Frames are exactly 20 ms and carry raw audio with no WAV header. Text frames are
 not part of the contract at all: sending one closes the connection with code

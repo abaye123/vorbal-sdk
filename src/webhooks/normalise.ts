@@ -92,6 +92,17 @@ export function operationIdOf(event: VoiceEvent): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null
 }
 
+/**
+ * The room an event belongs to, when it belongs to one.
+ *
+ * Room lifecycle events carry no session at all, so this is the only way to
+ * correlate a wait on `room.deleted` or on room playback.
+ */
+export function roomIdOf(event: VoiceEvent): string | null {
+  const value = (event as { roomId?: unknown }).roomId
+  return typeof value === 'string' && value.length > 0 ? value : null
+}
+
 /** The session an event belongs to, when it belongs to one. */
 export function sessionUuidOf(event: VoiceEvent): string | null {
   const value = (event as { sessionUuid?: unknown }).sessionUuid

@@ -62,7 +62,8 @@ export async function fastifyWebhooks(fastify: any, options: FastifyWebhooksOpti
     if (!Buffer.isBuffer(rawBody)) {
       return reply.code(500).send({
         ok: false,
-        error: 'request.rawBody is missing. Let this plugin register its parser, or provide the raw bytes yourself.',
+        error:
+          'request.rawBody is missing. Let this plugin register its parser, or provide the raw bytes yourself.',
       })
     }
 

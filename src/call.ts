@@ -40,8 +40,8 @@ export class MissingRouterError extends Error {
     super(
       `call.${method}() waits for a webhook, which requires an EventRouter.\n` +
         'Create one, pass it to VoiceClient, and feed your webhook endpoint into it:\n' +
-        "  const events = new EventRouter()\n" +
-        "  const voice  = new VoiceClient({ appUuid, apiKey, events })\n" +
+        '  const events = new EventRouter()\n' +
+        '  const voice  = new VoiceClient({ appUuid, apiKey, events })\n' +
         "  app.post('/webhooks/voice', expressWebhooks({ appUuid, router: events }))\n" +
         'Without that wiring the promise would never settle.',
     )
@@ -133,7 +133,10 @@ export class Call {
    * There is no need to stop a previous playback first; a new one replaces it.
    * Unreachable files fail synchronously here rather than as an event.
    */
-  async play(source: PlaybackSource | string[], options: { timeoutMs?: number } = {}): Promise<PlaybackStoppedEvent> {
+  async play(
+    source: PlaybackSource | string[],
+    options: { timeoutMs?: number } = {},
+  ): Promise<PlaybackStoppedEvent> {
     const router = this.#router('play')
     const resolved: PlaybackSource = Array.isArray(source) ? { type: 'files', urls: source } : source
 
@@ -195,8 +198,7 @@ export class Call {
 
       if (!retryOn.includes(event.status) || attempt > retries) break
 
-      extraPrompt =
-        event.status === 'no_input' ? (onNoInput ?? []) : (onInvalid ?? [])
+      extraPrompt = event.status === 'no_input' ? (onNoInput ?? []) : (onInvalid ?? [])
     }
 
     if (!lastEvent) {
@@ -294,13 +296,19 @@ export class Call {
     )
   }
 
-  /** Resolves when the call ends, however it ends. */
-  waitForEnd(timeoutMs = 3_600_000): Promise<SessionEndedEvent> {
+  /**
+   * Resolves when the call ends, however it ends.
+   *
+   * Takes an options object like every other method here rather than a bare
+   * number, so that reaching for the shape you already used elsewhere is not
+   * quietly wrong.
+   */
+  waitForEnd(options: { timeoutMs?: number } = {}): Promise<SessionEndedEvent> {
     const router = this.#router('waitForEnd')
     return router.waitFor<SessionEndedEvent>({
       sessionUuid: this.sessionUuid,
       resolveOn: ['session.ended'],
-      timeoutMs,
+      timeoutMs: options.timeoutMs ?? 3_600_000,
     }).promise
   }
 

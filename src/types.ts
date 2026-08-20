@@ -34,23 +34,33 @@ export type SessionState = 'new' | 'connecting' | 'ringing' | 'early_media' | 'a
 export type SessionType = 'phone_in' | 'phone_out' | 'sip' | 'webrtc' | 'websocket' | 'unknown'
 
 /**
+ * Every hangup cause the platform documents, as a value, so an application can
+ * validate an incoming cause instead of trusting the type alone.
+ *
  * Two buckets deserve attention when deciding whether to retry a failed dial:
  * `carrier_congested` is transient and retry-safe, while `carrier_unreachable`
  * is a permanent carrier or configuration fault. Treat anything unrecognised
  * as `failed`.
  */
-export type HangupCause =
-  | 'completed'
-  | 'busy'
-  | 'rejected'
-  | 'timeout'
-  | 'not_answered'
-  | 'invalid_number'
-  | 'cancelled'
-  | 'carrier_congested'
-  | 'carrier_unreachable'
-  | 'failed'
-  | (string & {})
+export const HANGUP_CAUSES = [
+  'completed',
+  'busy',
+  'rejected',
+  'timeout',
+  'not_answered',
+  'invalid_number',
+  'cancelled',
+  'carrier_congested',
+  'carrier_unreachable',
+  'failed',
+] as const
+
+/**
+ * Derived from {@link HANGUP_CAUSES} so the list exists once, at runtime, for
+ * applications that need to validate or exhaustively branch on a cause. The
+ * widening is kept: an unrecognised cause must still flow through.
+ */
+export type HangupCause = (typeof HANGUP_CAUSES)[number] | (string & {})
 
 export type HangupBy = 'caller' | 'callee' | 'system' | 'network' | 'unknown' | (string & {})
 
@@ -127,6 +137,9 @@ export type PlaybackStatus = 'stopped' | 'playing' | 'paused' | (string & {})
 
 export type DtmfTerminator = '#' | '*'
 
+// prettier-ignore
+// Laid out as two rows, digits then symbols, so the keypad is readable at a
+// glance. Prettier would fold it into one line.
 export type DtmfKey =
   | '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9'
   | '*' | '#' | 'A' | 'B' | 'C' | 'D'
@@ -149,13 +162,7 @@ export interface CollectOptions {
  * inspect this and issue a new command with whatever prompt fits.
  */
 export type CollectStatus =
-  | 'success'
-  | 'invalid'
-  | 'no_input'
-  | 'partial_then_timeout'
-  | 'failure'
-  | 'cancelled'
-  | (string & {})
+  'success' | 'invalid' | 'no_input' | 'partial_then_timeout' | 'failure' | 'cancelled' | (string & {})
 
 export type DtmfSequenceItem =
   | { type: 'key'; digit: DtmfKey; durationMs?: number }
@@ -219,11 +226,21 @@ export interface RoomMember {
 /**
  * Supported profiles, per direction:
  *   pcm_s16le at 8000, 16000 or 24000 Hz
- *   mulaw     at 8000 Hz only
+ *   mulaw     at 8000 Hz only, announced but not yet deployed
  *
  * Modelled as a union so an unsupported pairing fails to compile rather than
  * being rejected mid-call.
+ *
+ * `mulaw` is documented in the changelog and in the Formats page, but as of
+ * 2026-08-20 the gateway rejects it during body validation with
+ * `400 Invalid request body`, and the published OpenAPI enum lists `pcm_s16le`
+ * alone. It is kept in the union because the intent is clearly published and it
+ * would otherwise be a breaking change to add later; prefer `pcm_s16le` until
+ * a changelog entry confirms the rollout.
  */
+// prettier-ignore
+// One variant per line: the pairing of encoding and sample rate is the whole
+// point of the union, and a single folded line hides it.
 export type RelayAudioFormat =
   | { encoding: 'pcm_s16le'; sampleRate: 8000 | 16000 | 24000 }
   | { encoding: 'mulaw'; sampleRate: 8000 }
