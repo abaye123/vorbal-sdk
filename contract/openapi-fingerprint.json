@@ -1,0 +1,827 @@
+{
+  "servers": [
+    "https://api.telekesher.dev"
+  ],
+  "security": [
+    "bearerAppAuth"
+  ],
+  "operations": {
+    "DELETE /api/v1/rooms/{room_id}": {
+      "operationId": "deleteRoom",
+      "params": [
+        "header:Authorization*",
+        "path:room_id*"
+      ],
+      "body": null
+    },
+    "DELETE /api/v1/rooms/{room_id}/members/{uuid}": {
+      "operationId": "removeRoomMember",
+      "params": [
+        "header:Authorization*",
+        "path:room_id*",
+        "path:uuid*"
+      ],
+      "body": null
+    },
+    "DELETE /v1/sessions/{uuid}": {
+      "operationId": "deleteSession",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:uuid*"
+      ],
+      "body": null
+    },
+    "DELETE /v1/sessions/{uuid}/dtmf/collect": {
+      "operationId": "cancelPlayPromptAndCollectDTMFDigits",
+      "params": [
+        "header:Authorization*",
+        "header:Operation-Id",
+        "path:uuid*"
+      ],
+      "body": null
+    },
+    "DELETE /v1/sessions/{uuid}/dtmf/send": {
+      "operationId": "cancelDTMFSend",
+      "params": [
+        "header:Authorization*",
+        "header:Operation-Id",
+        "path:uuid*"
+      ],
+      "body": null
+    },
+    "DELETE /v1/sessions/{uuid}/websocket-relay": {
+      "operationId": "deleteWebSocketRelay",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:uuid*"
+      ],
+      "body": null
+    },
+    "GET /api/v1/app/webhook": {
+      "operationId": "getWebhookConfiguration",
+      "params": [
+        "header:Authorization*"
+      ],
+      "body": null
+    },
+    "GET /api/v1/rooms": {
+      "operationId": "listRooms",
+      "params": [
+        "header:Authorization*",
+        "query:limit"
+      ],
+      "body": null
+    },
+    "GET /api/v1/rooms/{room_id}": {
+      "operationId": "getRoomStatus",
+      "params": [
+        "header:Authorization*",
+        "path:room_id*"
+      ],
+      "body": null
+    },
+    "GET /api/v1/rooms/{room_id}/members": {
+      "operationId": "listRoomMembers",
+      "params": [
+        "header:Authorization*",
+        "path:room_id*",
+        "query:limit"
+      ],
+      "body": null
+    },
+    "GET /api/v1/rooms/{room_id}/members/{uuid}": {
+      "operationId": "getRoomMember",
+      "params": [
+        "header:Authorization*",
+        "path:room_id*",
+        "path:uuid*"
+      ],
+      "body": null
+    },
+    "GET /health": {
+      "operationId": "check",
+      "params": [],
+      "body": null
+    },
+    "GET /livez": {
+      "operationId": "livenessCheck",
+      "params": [],
+      "body": null
+    },
+    "GET /v1/sessions": {
+      "operationId": "listSessions",
+      "params": [
+        "header:Authorization*",
+        "query:caller_id",
+        "query:created_after",
+        "query:created_before",
+        "query:did",
+        "query:limit",
+        "query:state"
+      ],
+      "body": null
+    },
+    "GET /v1/sessions/{uuid}": {
+      "operationId": "getSessionDetails",
+      "params": [
+        "header:Authorization*",
+        "path:uuid*"
+      ],
+      "body": null
+    },
+    "POST /api/v1/rooms": {
+      "operationId": "createRoom",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key"
+      ],
+      "body": {
+        "required": [],
+        "fields": {}
+      }
+    },
+    "POST /api/v1/rooms/{room_id}/members": {
+      "operationId": "addRoomMember",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "path:room_id*"
+      ],
+      "body": {
+        "required": [
+          "session_uuid"
+        ],
+        "fields": {
+          "muted": "boolean",
+          "session_uuid": "string"
+        }
+      }
+    },
+    "POST /api/v1/rooms/{room_id}/playback/pause": {
+      "operationId": "pauseRoomPlayback",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:room_id*"
+      ],
+      "body": {
+        "required": [],
+        "fields": {}
+      }
+    },
+    "POST /api/v1/rooms/{room_id}/playback/play": {
+      "operationId": "playAudioInRoom",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:room_id*"
+      ],
+      "body": {
+        "variants": [
+          {
+            "required": [
+              "urls"
+            ],
+            "fields": {
+              "loop": "boolean",
+              "offset_ms": "integer",
+              "type": "string[files]",
+              "urls": {
+                "array": "string"
+              }
+            }
+          },
+          {
+            "required": [
+              "type",
+              "url"
+            ],
+            "fields": {
+              "type": "string[stream]",
+              "url": "string"
+            }
+          }
+        ]
+      }
+    },
+    "POST /api/v1/rooms/{room_id}/playback/record": {
+      "operationId": "startRoomRecording",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:room_id*"
+      ],
+      "body": null
+    },
+    "POST /api/v1/rooms/{room_id}/playback/record/stop": {
+      "operationId": "stopRoomRecording",
+      "params": [
+        "header:Authorization*",
+        "header:Operation-Id",
+        "path:room_id*"
+      ],
+      "body": null
+    },
+    "POST /api/v1/rooms/{room_id}/playback/resume": {
+      "operationId": "resumeRoomPlayback",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:room_id*"
+      ],
+      "body": {
+        "required": [],
+        "fields": {}
+      }
+    },
+    "POST /api/v1/rooms/{room_id}/playback/seek": {
+      "operationId": "seekRoomPlayback",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:room_id*"
+      ],
+      "body": {
+        "required": [
+          "seek_ms"
+        ],
+        "fields": {
+          "seek_ms": "integer"
+        }
+      }
+    },
+    "POST /api/v1/rooms/{room_id}/playback/stop": {
+      "operationId": "stopRoomPlayback",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:room_id*"
+      ],
+      "body": {
+        "required": [],
+        "fields": {}
+      }
+    },
+    "POST /api/v1/rooms/{room_id}/playback/volume": {
+      "operationId": "setRoomVolume",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:room_id*"
+      ],
+      "body": {
+        "required": [
+          "volume"
+        ],
+        "fields": {
+          "volume": "integer"
+        }
+      }
+    },
+    "POST /v1/sessions:connectWebsocket": {
+      "operationId": "createSession",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key"
+      ],
+      "body": {
+        "required": [
+          "type",
+          "websocket"
+        ],
+        "fields": {
+          "type": "string[websocket]",
+          "websocket": {
+            "required": [
+              "media_format",
+              "url"
+            ],
+            "fields": {
+              "connection_headers": "object",
+              "media_format": {
+                "required": [
+                  "from_session",
+                  "to_session"
+                ],
+                "fields": {
+                  "from_session": {
+                    "variants": [
+                      {
+                        "required": [
+                          "encoding",
+                          "sample_rate"
+                        ],
+                        "fields": {
+                          "encoding": "string[pcm_s16le]",
+                          "sample_rate": "integer"
+                        }
+                      }
+                    ]
+                  },
+                  "to_session": {
+                    "variants": [
+                      {
+                        "required": [
+                          "encoding",
+                          "sample_rate"
+                        ],
+                        "fields": {
+                          "encoding": "string[pcm_s16le]",
+                          "sample_rate": "integer"
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              "start_muted": "boolean",
+              "url": "string"
+            }
+          }
+        }
+      }
+    },
+    "POST /v1/sessions:dial": {
+      "operationId": "createDial",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key"
+      ],
+      "body": {
+        "required": [
+          "from",
+          "max_duration_sec",
+          "ring_timeout_sec",
+          "to"
+        ],
+        "fields": {
+          "from": "string",
+          "max_duration_sec": "integer",
+          "ring_timeout_sec": "integer",
+          "to": "string"
+        }
+      }
+    },
+    "POST /v1/sessions/{uuid}/answer": {
+      "operationId": "answerACall",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:uuid*"
+      ],
+      "body": {
+        "required": [],
+        "fields": {}
+      }
+    },
+    "POST /v1/sessions/{uuid}/dtmf/collect": {
+      "operationId": "playPromptAndCollectDTMFDigits",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:uuid*"
+      ],
+      "body": {
+        "required": [],
+        "fields": {
+          "between_digits_timeout_ms": "integer",
+          "first_digit_timeout_ms": "integer",
+          "max_digits": "integer",
+          "min_digits": "integer",
+          "prompt_files": {
+            "array": "string"
+          },
+          "terminators": {
+            "array": "string[#,*]"
+          },
+          "validation": {
+            "required": [],
+            "fields": {
+              "regex": "string"
+            }
+          }
+        }
+      }
+    },
+    "POST /v1/sessions/{uuid}/dtmf/send": {
+      "operationId": "sendDTMFDigits",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:uuid*"
+      ],
+      "body": {
+        "required": [
+          "sequence"
+        ],
+        "fields": {
+          "sequence": {
+            "array": {
+              "variants": [
+                {
+                  "required": [
+                    "digit",
+                    "type"
+                  ],
+                  "fields": {
+                    "digit": "string",
+                    "duration_ms": "integer",
+                    "type": "string[key]"
+                  }
+                },
+                {
+                  "required": [
+                    "duration_ms",
+                    "type"
+                  ],
+                  "fields": {
+                    "duration_ms": "integer",
+                    "type": "string[wait]"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "POST /v1/sessions/{uuid}/playback/pause": {
+      "operationId": "pausePlayback",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:uuid*"
+      ],
+      "body": {
+        "required": [],
+        "fields": {}
+      }
+    },
+    "POST /v1/sessions/{uuid}/playback/play": {
+      "operationId": "startAudioPlayback",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:uuid*"
+      ],
+      "body": {
+        "variants": [
+          {
+            "required": [
+              "type",
+              "urls"
+            ],
+            "fields": {
+              "offset_ms": "integer",
+              "type": "string[files]",
+              "urls": {
+                "array": "string"
+              }
+            }
+          },
+          {
+            "required": [
+              "type",
+              "url"
+            ],
+            "fields": {
+              "type": "string[stream]",
+              "url": "string"
+            }
+          },
+          {
+            "required": [
+              "type"
+            ],
+            "fields": {
+              "type": "string[silence]"
+            }
+          }
+        ]
+      }
+    },
+    "POST /v1/sessions/{uuid}/playback/restart": {
+      "operationId": "restartPlayback",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:uuid*"
+      ],
+      "body": {
+        "required": [],
+        "fields": {}
+      }
+    },
+    "POST /v1/sessions/{uuid}/playback/resume": {
+      "operationId": "resumePlayback",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:uuid*"
+      ],
+      "body": {
+        "required": [],
+        "fields": {}
+      }
+    },
+    "POST /v1/sessions/{uuid}/playback/seek": {
+      "operationId": "seekWithinPlayback",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:uuid*"
+      ],
+      "body": {
+        "required": [
+          "seek_ms"
+        ],
+        "fields": {
+          "seek_ms": "integer"
+        }
+      }
+    },
+    "POST /v1/sessions/{uuid}/playback/stop": {
+      "operationId": "stopPlayback",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:uuid*"
+      ],
+      "body": {
+        "required": [],
+        "fields": {}
+      }
+    },
+    "POST /v1/sessions/{uuid}/recording/mask": {
+      "operationId": "maskRecording",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:uuid*"
+      ],
+      "body": {
+        "required": [],
+        "fields": {}
+      }
+    },
+    "POST /v1/sessions/{uuid}/recording/start": {
+      "operationId": "startRecording",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:uuid*"
+      ],
+      "body": {
+        "required": [],
+        "fields": {
+          "enable_voice_activity_events": "boolean",
+          "voice_activity_config": {
+            "required": [
+              "sensitivity",
+              "silence_duration_ms",
+              "speech_duration_ms"
+            ],
+            "fields": {
+              "sensitivity": "integer",
+              "silence_duration_ms": "integer",
+              "speech_duration_ms": "integer"
+            }
+          }
+        }
+      }
+    },
+    "POST /v1/sessions/{uuid}/recording/stop": {
+      "operationId": "stopRecording",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:uuid*"
+      ],
+      "body": {
+        "required": [],
+        "fields": {}
+      }
+    },
+    "POST /v1/sessions/{uuid}/recording/unmask": {
+      "operationId": "unmaskRecording",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:uuid*"
+      ],
+      "body": {
+        "required": [],
+        "fields": {}
+      }
+    },
+    "POST /v1/sessions/{uuid}/room/mute": {
+      "operationId": "muteRoomMember",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "path:uuid*"
+      ],
+      "body": {
+        "required": [],
+        "fields": {}
+      }
+    },
+    "POST /v1/sessions/{uuid}/room/unmute": {
+      "operationId": "unmuteRoomMember",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "path:uuid*"
+      ],
+      "body": {
+        "required": [],
+        "fields": {}
+      }
+    },
+    "POST /v1/sessions/{uuid}/room/volume": {
+      "operationId": "setRoomMemberVolume",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "path:uuid*"
+      ],
+      "body": {
+        "required": [
+          "direction",
+          "volume"
+        ],
+        "fields": {
+          "direction": "string[both,in,out]",
+          "volume": "integer"
+        }
+      }
+    },
+    "POST /v1/sessions/{uuid}/websocket-relay": {
+      "operationId": "createWebSocketRelay",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:uuid*"
+      ],
+      "body": {
+        "required": [
+          "media_format",
+          "url"
+        ],
+        "fields": {
+          "connection_headers": "object",
+          "media_format": {
+            "required": [
+              "from_session",
+              "to_session"
+            ],
+            "fields": {
+              "from_session": {
+                "variants": [
+                  {
+                    "required": [
+                      "encoding",
+                      "sample_rate"
+                    ],
+                    "fields": {
+                      "encoding": "string[pcm_s16le]",
+                      "sample_rate": "integer"
+                    }
+                  }
+                ]
+              },
+              "to_session": {
+                "variants": [
+                  {
+                    "required": [
+                      "encoding",
+                      "sample_rate"
+                    ],
+                    "fields": {
+                      "encoding": "string[pcm_s16le]",
+                      "sample_rate": "integer"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "start_muted": "boolean",
+          "url": "string"
+        }
+      }
+    },
+    "POST /v1/sessions/{uuid}/websocket-relay/flush": {
+      "operationId": "flushWebSocketRelay",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:uuid*"
+      ],
+      "body": {
+        "required": [],
+        "fields": {}
+      }
+    },
+    "POST /v1/sessions/{uuid}/websocket-relay/mute": {
+      "operationId": "muteWebSocketRelay",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:uuid*"
+      ],
+      "body": {
+        "required": [
+          "leg"
+        ],
+        "fields": {
+          "leg": "string[all,backend,user]"
+        }
+      }
+    },
+    "POST /v1/sessions/{uuid}/websocket-relay/pause": {
+      "operationId": "pauseWebSocketRelay",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:uuid*"
+      ],
+      "body": {
+        "required": [],
+        "fields": {}
+      }
+    },
+    "POST /v1/sessions/{uuid}/websocket-relay/resume": {
+      "operationId": "resumeWebSocketRelay",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:uuid*"
+      ],
+      "body": {
+        "required": [],
+        "fields": {}
+      }
+    },
+    "POST /v1/sessions/{uuid}/websocket-relay/unmute": {
+      "operationId": "unmuteWebSocketRelay",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:uuid*"
+      ],
+      "body": {
+        "required": [
+          "leg"
+        ],
+        "fields": {
+          "leg": "string[all,backend,user]"
+        }
+      }
+    },
+    "PUT /api/v1/app/webhook": {
+      "operationId": "updateWebhookConfiguration",
+      "params": [
+        "header:Authorization*"
+      ],
+      "body": {
+        "required": [
+          "webhook_url"
+        ],
+        "fields": {
+          "webhook_url": "string|null"
+        }
+      }
+    }
+  }
+}

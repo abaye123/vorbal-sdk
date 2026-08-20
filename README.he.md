@@ -1,0 +1,168 @@
+# @telekesher/voice
+
+לקוח Node מוקלד ל-API הטלפוניה של Voice Platform.
+
+[English](./README.md) · [תיעוד](./docs/he/) · [Documentation](./docs/en/)
+
+```bash
+npm install @telekesher/voice
+```
+
+דורש Node 20 ומעלה. **אפס תלויות ריצה** - `fetch` ו-`node:crypto` מובנים.
+
+---
+
+## שתי שכבות
+
+**שכבה 1** ממופה אחד לאחד ל-API. בלי קסמים, עם שליטה מלאה.
+
+```ts
+import { VoiceClient } from '@telekesher/voice'
+
+const voice = new VoiceClient({ appUuid, apiKey })
+
+await voice.sessions.answer(sessionUuid)
+await voice.playback.play(sessionUuid, { type: 'files', urls: ['https://cdn.example.com/hello.wav'] })
+```
+
+**שכבה 2** ממתינה לתוצאה האמיתית, שמגיעה כוובהוק ולא בתשובת ה-HTTP.
+
+```ts
+const call = voice.call(sessionUuid)
+
+await call.answer()          // נפתר על session.answered
+await call.play([greeting])  // נפתר על playback.stopped
+
+const result = await call.gather({
+  promptFiles: [menu],
+  minDigits: 4, maxDigits: 4,
+  regex: '^[0-9]{4}$',
+  retries: 2,
+  onInvalid: [invalidPin],
+})
+
+if (result.status === 'success') console.log(result.digits)
+await call.hangup()
+```
+
+---
+
+## החיבור, ולמה הוא מפורש
+
+שכבה 2 מבוססת על וובהוקים, וספרייה לא יכולה לקבל אותם במקומך. חבר את ה-endpoint
+שלך ל-`EventRouter` והעבר את אותו router ללקוח:
+
+```ts
+import express from 'express'
+import { VoiceClient, EventRouter } from '@telekesher/voice'
+import { expressWebhooks } from '@telekesher/voice/express'
+
+const events = new EventRouter()
+const voice = new VoiceClient({ appUuid, apiKey, events })
+
+const app = express()
+app.post(
+  '/webhooks/voice',
+  express.raw({ type: 'application/json' }),   // חובה
+  expressWebhooks({ appUuid, router: events }),
+)
+```
+
+`express.raw()` אינו אופציונלי. החתימה מכסה את הבייטים המדויקים שהתקבלו,
+ו-`express.json()` משליך אותם. קידוד מחדש עלול לשנות סדר מפתחות או תווי בריחה,
+וחתימה תקינה תיכשל.
+
+בלי router, מתודה שממתינה זורקת שגיאה שמציגה את הקטע הזה במקום להיתקע עד timeout.
+
+---
+
+## מה הספרייה מטפלת בו בשבילך
+
+**מרוץ הפקודה מול האירוע.** כל מתודה שממתינה רושמת את המאזין **לפני** שליחת
+הפקודה. הפלטפורמה עלולה לפלוט את האירוע המסיים עוד לפני שתשובת ה-HTTP של הפקודה
+נקראה, ולכן רישום אחריה מפסיד את המרוץ - לסירוגין, תחת עומס, בייצור.
+
+**אבטחת וובהוקים, בסדר שהתיעוד מחייב.** אימות חתימת Ed25519 על הבייטים הגולמיים,
+פענוח רק אחרי שהם מהימנים, דרישה ש-`aud` החתום יתאים לאפליקציה שלך, תפיסת המשלוח
+לעיבוד יחיד, ורק אז שידור. בדיקת ה-`aud` קריטית: מפתחות האימות משותפים לכל
+הקלאסטר, ובלעדיה משלוח תקין שמיועד לאפליקציה אחרת היה עובר.
+
+**קורלציה וניסיונות חוזרים.** `Operation-Id` בכל פקודה, `Idempotency-Key` בכל
+מוטציה עם ניסיונות חוזרים זהים בייט-בבייט, וטיפול ב-`429` שמכבד את `retry_after`.
+
+**פינות חדות, מקודדות בטיפוסים.**
+
+| הפינה | מה הספרייה עושה |
+|---|---|
+| `seek_ms` יחסי, ואפס קופץ שנייה קדימה | רק `seekForward()` ו-`seekBack()`, ואפס נדחה |
+| השמעה חדשה דורסת קיימת | אין צורך לעצור לפני, ומתועד על המתודה |
+| פרופילי אודיו ב-relay | `pcm_s16le` ב-8/16/24 kHz או `mulaw` ב-8 kHz, כ-union |
+| שני סולמות עוצמה שונים | `MemberVolume` (1-9) ועוצמת חדר (0-200) מופרדים |
+| כתובת relay חייבת `wss://host:443/path` | נבדק מקומית, לפני שהפלטפורמה תדחה |
+| איסוף ספרות הוא זריקה אחת | `gather()` מחזיק את לולאת הניסיון החוזר |
+
+---
+
+## שגיאות
+
+מוקלדות לפי ה-`code` היציב של הפלטפורמה, לעולם לא לפי הטקסט - שהתיעוד אומר
+במפורש שעשוי להשתנות בלי הודעה.
+
+```ts
+import { VoiceRateLimitError, VoiceRoomFullError } from '@telekesher/voice'
+
+try {
+  await voice.rooms.addMember(roomId, sessionUuid)
+} catch (error) {
+  if (error instanceof VoiceRoomFullError) {
+    // מגבלת כמות ולא מגבלת קצב: אין retry_after. צריך לפנות מקום.
+  } else if (error instanceof VoiceRateLimitError) {
+    await sleep(error.retryAfter * 1000)
+  }
+}
+```
+
+---
+
+## הפעלה מחדש
+
+`await` ממתין הוא הבטחה בזיכרון התהליך. הוא **אינו שורד** ריסטרט, ושום מתאם לא
+משנה את זה. מה שכן שורד:
+
+- **השליטה בשיחות חיות.** `sessionUuid` הוא כל מה שצריך כדי להמשיך לשלוט בשיחה.
+  `voice.reconcile()` מחזיר את השיחות שהפלטפורמה עדיין מחשיבה כפעילות - בדיוק מה
+  שהתיעוד מבקש לעשות אחרי הפסקה ארוכה מחלון המשלוח של חמש דקות.
+- **הדדופליקציה**, כשהיא נשענת על Redis ולא על הזיכרון.
+
+לזרימות שחייבות לשרוד ריסטרט השתמש במאזינים עם מצב משלך במסד, ולא בשרשרת `await`.
+
+---
+
+## ריצה על כמה מופעים
+
+התנהגות ברירת המחדל נכונה לתהליך אחד. עם יותר מאחד, הפקודה עלולה להישלח ממופע A
+בעוד שהמשלוח נוחת על מופע B:
+
+```ts
+import { createClient } from 'redis'
+import { RedisEventTransport, RedisDedupStore } from '@telekesher/voice/redis'
+
+const redis = createClient(); await redis.connect()
+
+const events = new EventRouter({ transport: new RedisEventTransport({ client: redis }) })
+expressWebhooks({ appUuid, router: events, dedup: new RedisDedupStore({ client: redis }) })
+```
+
+---
+
+## פיתוח
+
+```bash
+npm run build            # ESM + CJS + טיפוסים
+npm test                 # 43 בדיקות
+npm run typecheck
+npm run check:contract   # נכשל אם החוזה המפורסם זז מהתמונה השמורה
+```
+
+`check:contract` קיים כי החוזה הזה זז מהר. בתוך יומיים מכתיבת הספרייה, נכסי
+המדיה הוחלפו בלינקים ישירים ומזהה הקורלציה עבר מגוף הבקשה לכותרת. שניהם שוברים.

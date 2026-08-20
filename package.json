@@ -5,9 +5,15 @@
   "description": "Typed Node client for the Voice Platform telephony API",
   "type": "module",
   "license": "UNLICENSED",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "sideEffects": false,
-  "files": ["dist", "README.md", "README.he.md"],
+  "files": [
+    "dist",
+    "README.md",
+    "README.he.md"
+  ],
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -53,13 +59,22 @@
     "redis": ">=4"
   },
   "peerDependenciesMeta": {
-    "express": { "optional": true },
-    "fastify": { "optional": true },
-    "redis": { "optional": true }
+    "express": {
+      "optional": true
+    },
+    "fastify": {
+      "optional": true
+    },
+    "redis": {
+      "optional": true
+    }
   },
   "devDependencies": {
+    "@types/express": "^5.0.6",
     "@types/node": "^24.0.0",
+    "express": "^5.2.1",
     "tsup": "^8.3.5",
+    "tsx": "^4.23.12",
     "typescript": "~5.9.3",
     "vitest": "^2.1.8"
   }
