@@ -2,7 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # The repository's default branch is currently `master`. Listing both means
+    # this keeps working through a rename rather than going silently dead.
+    branches: [main, master]
   pull_request:
   workflow_dispatch:
 
