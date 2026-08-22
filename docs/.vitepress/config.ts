@@ -140,8 +140,18 @@ export default defineConfig({
   cleanUrls: true,
   lastUpdated: true,
 
-  // The site is published under the repository name on GitHub Pages.
-  base: '/telekesher-voice/',
+  /**
+   * Served from the root by default, which is what `docs:preview` and opening
+   * the built folder both want.
+   *
+   * A host that serves the site from a subdirectory - GitHub Pages under a
+   * repository name, for instance - needs that prefix baked into every asset
+   * URL at build time, so it comes from the environment rather than being
+   * hard-coded to a destination the site is not currently published to:
+   *
+   *   DOCS_BASE=/telekesher-voice/ npm run docs:build
+   */
+  base: process.env.DOCS_BASE ?? '/',
 
   head: [['meta', { name: 'theme-color', content: '#3451b2' }]],
 

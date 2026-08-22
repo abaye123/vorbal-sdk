@@ -259,6 +259,32 @@ export interface RelayDisconnectedEvent extends EventBase {
   reason?: string
 }
 
+/**
+ * Why the relay could not be established.
+ *
+ * Added 2026-08-20 as a closed, stable enum. Before it, the only signals were
+ * `error` (two broad categories) and `http_status`, which is `0` for anything
+ * that fails before a handshake response - so a DNS failure, a TLS failure and
+ * a codec mismatch were indistinguishable.
+ *
+ * It is optional here because the platform may still emit events without it,
+ * and because the published event page had not caught up at the time of
+ * writing. Treat a missing `reason` as "not classified" rather than assuming
+ * one, and keep any handling of `error` you already have.
+ */
+export type RelayFailureReason =
+  /** The session's own codec cannot be carried in the profile you asked for. */
+  | 'session_codec_unsupported'
+  /** The host did not resolve, or nothing accepted a connection. */
+  | 'destination_unreachable'
+  /** A connection was made but TLS did not complete. */
+  | 'tls_failed'
+  /** Your server answered the upgrade and refused it. */
+  | 'handshake_rejected'
+  /** The session was not in a state that permits a relay. */
+  | 'relay_precondition_failed'
+  | (string & {})
+
 export interface RelayFailedEvent extends EventBase {
   event: 'websocket_relay.failed'
   sessionUuid: SessionUuid
@@ -266,6 +292,8 @@ export interface RelayFailedEvent extends EventBase {
   /** Zero when no HTTP response was received at all, i.e. a connection-level failure. */
   httpStatus?: number
   error: string
+  /** Since 2026-08-20. Absent on older deployments; do not require it. */
+  reason?: RelayFailureReason
 }
 
 export interface RelayAudioCompletedEvent extends EventBase {

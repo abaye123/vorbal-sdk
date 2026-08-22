@@ -2,7 +2,7 @@
 
 לקוח Node מוקלד ל-API הטלפוניה של Voice Platform.
 
-[English](./README.md) · [תיעוד](https://abaye123.github.io/telekesher-voice/he/) · [Documentation](https://abaye123.github.io/telekesher-voice/en/)
+[English](./README.md) · [תיעוד](./docs/he/) · [Documentation](./docs/en/)
 
 ```bash
 npm install @telekesher/voice
@@ -96,7 +96,7 @@ app.post(
 |---|---|
 | `seek_ms` יחסי, ואפס קופץ שנייה קדימה | רק `seekForward()` ו-`seekBack()`, ואפס נדחה |
 | השמעה חדשה דורסת קיימת | אין צורך לעצור לפני, ומתועד על המתודה |
-| פרופילי אודיו ב-relay | `pcm_s16le` ב-8/16/24 kHz או `mulaw` ב-8 kHz, כ-union |
+| פרופילי אודיו ב-relay | `pcm_s16le` ב-8/16/24 kHz, כ-union. `mulaw` מוטפס אבל השער דוחה אותו |
 | שני סולמות עוצמה שונים | `MemberVolume` (1-9) ועוצמת חדר (0-200) מופרדים |
 | כתובת relay חייבת `wss://host:443/path` | נבדק מקומית, לפני שהפלטפורמה תדחה |
 | איסוף ספרות הוא זריקה אחת | `gather()` מחזיק את לולאת הניסיון החוזר |
@@ -168,6 +168,21 @@ npm run check:contract   # נכשל אם החוזה המפורסם זז מהתמ
 npm run docs:dev         # האתר הדו-לשוני, עם ייחוס ה-API שנוצר מחדש
 npm run docs:build
 ```
+
+### לקרוא את התיעוד
+
+העמודים תחת `docs/` הם Markdown רגיל ונקראים היטב ב-GitHub. לאתר עם חיפוש ועם
+ייחוס ה-API שנוצר אוטומטית:
+
+```bash
+npm run docs:dev         # localhost:5173
+npm run docs:build && npm run docs:preview
+```
+
+האתר לא מתפרסם בשום מקום כל עוד הריפו פרטי. ה-CI בונה אותו בכל push ושומר אותו
+כארטיפקט בשם `docs-site` שניתן להורדה.
+
+---
 
 `check:contract` קיים כי החוזה הזה זז מהר. בתוך יומיים מכתיבת הספרייה, נכסי
 המדיה הוחלפו בלינקים ישירים ומזהה הקורלציה עבר מגוף הבקשה לכותרת. שניהם שוברים.

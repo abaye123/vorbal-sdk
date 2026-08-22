@@ -2,7 +2,7 @@
 
 Typed Node client for the Voice Platform telephony API.
 
-[עברית](./README.he.md) · [Documentation](https://abaye123.github.io/telekesher-voice/en/) · [תיעוד בעברית](https://abaye123.github.io/telekesher-voice/he/)
+[עברית](./README.he.md) · [Documentation](./docs/en/) · [תיעוד בעברית](./docs/he/)
 
 ```bash
 npm install @telekesher/voice
@@ -101,7 +101,7 @@ the platform's `retry_after`.
 |---|---|
 | `seek_ms` is relative, and zero jumps forward one second | Only `seekForward()` / `seekBack()`; zero is rejected |
 | A new playback replaces the active one | No stop-first dance; documented on the method |
-| Relay audio profiles | `pcm_s16le` at 8/16/24 kHz or `mulaw` at 8 kHz, as a union |
+| Relay audio profiles | `pcm_s16le` at 8/16/24 kHz, as a union. `mulaw` is typed but the gateway rejects it |
 | Two different volume scales | `MemberVolume` (1-9) and room playback volume (0-200) are separate |
 | Relay URL must be `wss://host:443/path` | Checked locally, before the platform rejects it |
 | DTMF collection is single-shot | `gather()` owns the retry loop the platform expects of you |
@@ -175,6 +175,21 @@ npm run check:contract   # fails if the published API drifted from the snapshot
 npm run docs:dev         # the bilingual site, with the API reference regenerated
 npm run docs:build
 ```
+
+### Reading the documentation
+
+The pages under `docs/` are plain Markdown and read fine on GitHub. For the
+searchable site with the generated API reference:
+
+```bash
+npm run docs:dev         # localhost:5173
+npm run docs:build && npm run docs:preview
+```
+
+The site is not published anywhere while this repository is private. CI builds
+it on every push and keeps it as a downloadable `docs-site` artifact.
+
+---
 
 `check:contract` exists because this contract moves quickly. Within two days of
 writing this library the media-asset endpoints were replaced by plain URLs, and

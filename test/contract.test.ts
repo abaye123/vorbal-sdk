@@ -163,6 +163,43 @@ describe('local guards', () => {
     ).resolves.toBeDefined()
   })
 
+  it('accepts plaintext ws:// on its own default port', async () => {
+    const { client } = clientThatCaptures()
+    const mediaFormat = {
+      fromSession: { encoding: 'pcm_s16le', sampleRate: 16000 },
+      toSession: { encoding: 'pcm_s16le', sampleRate: 16000 },
+    } as const
+
+    // Added 2026-08-21. The default port that must be stated explicitly is 80
+    // here, not 443, so the check cannot be hard-coded to one scheme.
+    await expect(
+      client.relay.create('sess-1', { url: 'ws://host:80/ws/bot', mediaFormat }),
+    ).resolves.toBeDefined()
+
+    await expect(client.relay.create('sess-1', { url: 'ws://host:443/ws/bot', mediaFormat })).rejects.toThrow(
+      /ws:\/\/host:80/,
+    )
+
+    await expect(client.relay.create('sess-1', { url: 'http://host:80/ws', mediaFormat })).rejects.toThrow(
+      /wss:\/\/ or ws:\/\//,
+    )
+  })
+
+  it('requires a path, which the platform documents as non-empty', async () => {
+    const { client } = clientThatCaptures()
+    const mediaFormat = {
+      fromSession: { encoding: 'pcm_s16le', sampleRate: 16000 },
+      toSession: { encoding: 'pcm_s16le', sampleRate: 16000 },
+    } as const
+
+    await expect(client.relay.create('sess-1', { url: 'wss://host:443', mediaFormat })).rejects.toThrow(
+      /must include a path/,
+    )
+    await expect(client.relay.create('sess-1', { url: 'wss://host:443/', mediaFormat })).rejects.toThrow(
+      /must include a path/,
+    )
+  })
+
   it('rejects an offset combined with a playlist', async () => {
     const { client } = clientThatCaptures()
     await expect(

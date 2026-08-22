@@ -7,14 +7,19 @@ audio both ways, twenty milliseconds at a time.
 That is what makes a conversational agent possible, and it is also where all the
 real-time problems live.
 
-> **Status, 2026-08-20.** The relay is not currently working against the live
-> platform. Attaching one produces `websocket_relay.failed` with
+> **Status, 2026-08-21.** The relay has not yet worked against the live
+> platform. Attaching one produced `websocket_relay.failed` with
 > `connection_failed` and `http_status: 0`, with no inbound connection attempt
-> visible from our side, and this reproduces through two independent tunnels that
-> are both provably reachable over WSS from the public internet. Support has the
-> details. Everything below is written against the documented contract and the
-> library implements it, but treat it as untested against production until that
-> is resolved.
+> visible from our side, reproducing through two independent tunnels both
+> provably reachable over WSS from the public internet.
+>
+> The platform added a `reason` field on 2026-08-20 that classifies exactly this
+> class of failure, which is the diagnostic that was missing. Retry the attach
+> and read `reason` before assuming anything: see
+> [When it fails, read `reason` first](#when-it-fails-read-reason-first).
+>
+> Everything below is written against the documented contract and the library
+> implements it, but treat it as unconfirmed against production.
 
 ---
 
@@ -60,11 +65,15 @@ between calls without reconnecting.
 ## The URL must be canonical
 
 ```
-wss://host:443/path
+wss://host:443/path        encrypted
+ws://host:80/path          plaintext, since 2026-08-21
 ```
 
-Explicit port, no query string. Anything else is rejected with
-`URL must use canonical wss://host:443/path form`.
+The default port stated explicitly, a non-empty path, and no query string.
+
+The port belongs to the scheme, so `ws://host:443/path` is not canonical either.
+Plaintext no longer needs an operator opt-in, but the relay carries live call
+audio, so `wss://` is the right default on any network you do not control.
 
 There is a trap if you validate this yourself: `new URL()` strips the default
 port during normalisation, so `parsed.port` is empty even when the input said
@@ -77,6 +86,35 @@ Platform-owned header names are rejected.
 
 ---
 
+## When it fails, read `reason` first
+
+`websocket_relay.failed` carries `error` and `http_status`, and since
+2026-08-20 also a **`reason`**, a closed enum that says what actually went
+wrong. This matters more than it sounds: `http_status` is `0` for anything that
+fails before a handshake response, so before `reason` existed a DNS failure, a
+TLS failure and a codec mismatch were indistinguishable.
+
+| `reason` | What to check |
+|---|---|
+| `session_codec_unsupported` | the `mediaFormat` you asked for against the call's own codec |
+| `destination_unreachable` | DNS, and whether anything is listening on that host and port |
+| `tls_failed` | the certificate chain, and that the host is not behind a tunnel that terminates TLS oddly |
+| `handshake_rejected` | your own server: it answered the upgrade and said no |
+| `relay_precondition_failed` | the session state, and whether a relay is already attached |
+
+```ts
+events.on('websocket_relay.failed', (event) => {
+  logger.error({ reason: event.reason, error: event.error, status: event.httpStatus }, 'relay failed')
+})
+```
+
+`reason` is optional in the types on purpose. The platform may still emit events
+without it, and the published webhook reference page had not caught up at the
+time of writing, so treat a missing value as "not classified" rather than
+assuming one. Keep whatever handling of `error` you already have.
+
+---
+
 ## The wire format
 
 - **`pcm_s16le`** at 8000, 16000 or 24000 Hz, chosen independently per direction
@@ -84,7 +122,8 @@ Platform-owned header names are rejected.
 - **text frames are not part of the contract**: sending one closes the connection
   with code 1003
 
-`mulaw` at 8000 is documented but rejected by the gateway. Use `pcm_s16le`.
+`mulaw` at 8000 is listed as coming soon, for Twilio Media Streams
+compatibility, and the gateway still rejects it. Use `pcm_s16le`.
 
 At 8 kHz, 20 ms is 160 samples, which is 320 bytes. At 16 kHz it is 640 bytes.
 Get this wrong and the audio still arrives, just at the wrong speed - which

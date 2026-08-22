@@ -331,3 +331,62 @@ describe('cancellation', () => {
     await expect(wait.promise).resolves.toMatchObject({ event: 'session.answered' })
   })
 })
+
+describe('session ids with a stripped node prefix', () => {
+  const failure = (sessionUuid: string) =>
+    ({
+      event: 'session.ended',
+      sessionUuid,
+      answered: false,
+      hangupCause: 'failed',
+      hangupBy: 'system',
+      aud: 'app_test',
+      timestamp: '2026-08-21T13:03:24.226Z',
+      webhookId: null,
+    }) as unknown as VoiceEvent
+
+  it('matches a bare UUID against the prefixed id we are waiting on', async () => {
+    const router = new EventRouter()
+    const wait = router.waitFor({
+      sessionUuid: 'tB0vs-5f5218ea-f018-4c29-9cca-49d0f3cdd2b5',
+      resolveOn: ['session.ended'],
+      timeoutMs: 200,
+    })
+
+    // The platform strips the node prefix on its own error path. Matching
+    // strictly would drop precisely the events that report a failure, leaving
+    // the caller with a command that was accepted and then silence.
+    await router.dispatch(failure('5f5218ea-f018-4c29-9cca-49d0f3cdd2b5'))
+
+    await expect(wait.promise).resolves.toMatchObject({ hangupCause: 'failed' })
+  })
+
+  it('matches in the other direction too', async () => {
+    const router = new EventRouter()
+    const wait = router.waitFor({
+      sessionUuid: '5f5218ea-f018-4c29-9cca-49d0f3cdd2b5',
+      resolveOn: ['session.ended'],
+      timeoutMs: 200,
+    })
+
+    await router.dispatch(failure('tB0vs-5f5218ea-f018-4c29-9cca-49d0f3cdd2b5'))
+
+    await expect(wait.promise).resolves.toMatchObject({ hangupCause: 'failed' })
+  })
+
+  it('never conflates two sessions that differ by more than the prefix', async () => {
+    const router = new EventRouter()
+    const wait = router.waitFor({
+      sessionUuid: 'tB0vs-5f5218ea-f018-4c29-9cca-49d0f3cdd2b5',
+      resolveOn: ['session.ended'],
+      timeoutMs: 40,
+    })
+
+    // A different UUID, and the same UUID under a different node prefix. The
+    // tolerance must not turn into "any suffix will do".
+    await router.dispatch(failure('11111111-f018-4c29-9cca-49d0f3cdd2b5'))
+    await router.dispatch(failure('other-5f5218ea-f018-4c29-9cca-49d0f3cdd2b5'))
+
+    await expect(wait.promise).rejects.toMatchObject({ name: 'VoiceTimeoutError' })
+  })
+})

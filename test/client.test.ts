@@ -4,6 +4,7 @@ import {
   Transport,
   VoiceClient,
   VoiceConnectionError,
+  VoiceUnavailableError,
   isRetryableHangup,
 } from '../src/index.js'
 import { EventRouter } from '../src/router.js'
@@ -410,5 +411,86 @@ describe('room, the rest of the surface', () => {
     const client = new VoiceClient({ appUuid: 'a', apiKey: 'b', baseUrl: 'https://gw.test' })
 
     expect(() => client.room('room-1').onTalking(() => {})).toThrow(/EventRouter/)
+  })
+})
+
+describe('playback source errors', () => {
+  const failure = (detail: Record<string, unknown>) =>
+    new Response(
+      JSON.stringify({ success: false, error: 'Source failed', code: 'playback_source_error', detail }),
+      {
+        status: 502,
+      },
+    )
+
+  function clientAnswering(response: Response) {
+    return new VoiceClient({
+      appUuid: 'a',
+      apiKey: 'b',
+      baseUrl: 'https://gw.test',
+      // A 502 is retryable by default, and retrying here would multiply the
+      // wait without changing the outcome.
+      maxRetries: 0,
+      fetch: async () => response.clone(),
+    })
+  }
+
+  it('names which entry of the playlist failed', async () => {
+    const client = clientAnswering(
+      failure({ reason: 'not_found', source_index: 1, retryable: false, upstream_status: 404 }),
+    )
+
+    const played = client.playback.play('sess-1', {
+      type: 'files',
+      urls: ['https://cdn.test/ok.wav', 'https://cdn.test/missing.wav'],
+    })
+
+    await expect(played).rejects.toMatchObject({
+      name: 'VoicePlaybackSourceError',
+      code: 'playback_source_error',
+      sourceIndex: 1,
+      reason: 'not_found',
+    })
+  })
+
+  it('follows the platform verdict on retrying rather than the status code', async () => {
+    // Both are 502, which `VoiceError.retryable` treats as retryable. A source
+    // that 404s will 404 forever, and looping on it is the bug this exists to
+    // prevent.
+    const permanent = clientAnswering(failure({ reason: 'not_found', source_index: 0, retryable: false }))
+    const transient = clientAnswering(failure({ reason: 'timeout', source_index: 0, retryable: true }))
+
+    await expect(permanent.playback.play('s', { type: 'files', urls: ['x'] })).rejects.toMatchObject({
+      retryable: false,
+    })
+
+    await expect(transient.playback.play('s', { type: 'files', urls: ['x'] })).rejects.toMatchObject({
+      retryable: true,
+    })
+  })
+
+  it('is still an unavailable error, so existing handling keeps working', async () => {
+    const client = clientAnswering(failure({ reason: 'unreachable', source_index: 0 }))
+
+    // The code was split out of `unavailable` on 2026-08-21. Subclassing means
+    // a caller that already caught VoiceUnavailableError does not silently stop
+    // catching this.
+    await expect(client.playback.play('s', { type: 'files', urls: ['x'] })).rejects.toBeInstanceOf(
+      VoiceUnavailableError,
+    )
+  })
+
+  it('survives a 502 with no detail block at all', async () => {
+    const client = clientAnswering(
+      new Response(JSON.stringify({ success: false, code: 'playback_source_error' }), { status: 502 }),
+    )
+
+    // Older deployments, and any future one that omits it. Absent detail must
+    // not become a crash inside the error constructor.
+    await expect(client.playback.play('s', { type: 'files', urls: ['x'] })).rejects.toMatchObject({
+      sourceIndex: null,
+      reason: null,
+      retryable: false,
+    })
   })
 })

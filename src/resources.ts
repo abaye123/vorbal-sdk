@@ -705,9 +705,22 @@ export class RelayResource {
 }
 
 /**
- * The platform only accepts the canonical form and rejects anything else with
- * "URL must use canonical wss://host:443/path form". Checking locally turns a
- * confusing server-side rejection into an immediate, explicit error.
+ * Rejects a relay URL the gateway is going to reject anyway.
+ *
+ * The canonical forms are `wss://host:443/path` and `ws://host:80/path`: the
+ * default port stated explicitly, a non-empty path, and no query string.
+ * Checking locally turns a confusing server-side rejection into an immediate
+ * error naming the rule that was broken.
+ *
+ * `ws://` was added on 2026-08-21, alongside `http://` for webhook delivery.
+ * Plaintext no longer needs an operator flag. It is accepted here because the
+ * platform accepts it, but `wss://` remains the right choice across any network
+ * you do not control: the relay carries live call audio.
+ *
+ * The check is deliberately permissive where the documentation is vague. A
+ * client library that rejects something the gateway would have accepted blocks
+ * a working integration for no reason, which is worse than passing a doubtful
+ * URL through and letting the platform answer.
  */
 function assertCanonicalWss(url: string): void {
   let parsed: URL
@@ -716,19 +729,32 @@ function assertCanonicalWss(url: string): void {
   } catch {
     throw new TypeError(`Relay URL is not a valid URL: ${url}`)
   }
-  if (parsed.protocol !== 'wss:') throw new TypeError('Relay URL must use the wss:// scheme')
-  if (parsed.search)
+
+  const port = parsed.protocol === 'wss:' ? '443' : parsed.protocol === 'ws:' ? '80' : null
+  if (!port) {
+    throw new TypeError(`Relay URL must use the wss:// or ws:// scheme, received ${parsed.protocol}//`)
+  }
+  if (parsed.search) {
     throw new TypeError('Relay URL must not carry a query string; use connectionHeaders instead')
+  }
+  if (!parsed.pathname || parsed.pathname === '/') {
+    // The platform documents a non-empty path. Whether a bare `/` counts is not
+    // stated, and it cannot be probed without a live session, so it is treated
+    // as missing: a named path is what every documented example shows.
+    throw new TypeError('Relay URL must include a path, as wss://host:443/path')
+  }
 
   /**
    * The port has to be checked against the original string, not the parsed URL.
    *
-   * 443 is the default port for `wss:`, and the WHATWG URL parser strips a
-   * default port during normalisation, so `parsed.port` is empty even when the
-   * input said `:443` explicitly. Trusting it would reject every canonical URL.
+   * 443 and 80 are the default ports for `wss:` and `ws:`, and the WHATWG URL
+   * parser strips a default port during normalisation, so `parsed.port` is
+   * empty even when the input said it explicitly. Trusting it would reject
+   * every canonical URL.
    */
-  if (!/^wss:\/\/[^/?#]+:443(?:[/?#]|$)/i.test(url)) {
-    throw new TypeError('Relay URL must state the port explicitly, as wss://host:443/path')
+  const explicit = new RegExp(`^${parsed.protocol}//[^/?#]+:${port}(?:[/?#]|$)`, 'i')
+  if (!explicit.test(url)) {
+    throw new TypeError(`Relay URL must state the port explicitly, as ${parsed.protocol}//host:${port}/path`)
   }
 }
 

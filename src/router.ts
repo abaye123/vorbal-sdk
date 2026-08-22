@@ -332,8 +332,44 @@ function matches(event: VoiceEvent, options: WaitOptions): boolean {
     if (eventOperation) return eventOperation === options.operationId
     // Falls through: the event has no id, so try the session instead.
   }
-  if (options.sessionUuid) return sessionUuidOf(event) === options.sessionUuid
+  if (options.sessionUuid) return sameSession(sessionUuidOf(event), options.sessionUuid)
   if (options.roomId) return roomIdOf(event) === options.roomId
+  return false
+}
+
+/** A bare RFC 4122 v4, with no node prefix in front of it. */
+const BARE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * Compares two session ids, tolerating a missing node prefix.
+ *
+ * Session ids normally look like `tB0vs-5f5218ea-f018-...`: a node prefix, a
+ * hyphen, then a UUID. Observed on 2026-08-21: when a session ends through the
+ * platform's own error path - `hangup_cause: failed`, `hangup_by: system` - the
+ * event carries the **bare UUID** with the prefix stripped, while every normal
+ * ending carries the full id. It was 11 out of 11 across three days of captured
+ * traffic, so it is the behaviour rather than a glitch.
+ *
+ * Matching strictly would therefore drop exactly the events that report a
+ * failure, and the caller would see a command accepted and then nothing at all
+ * until their wait timed out. That is the worst possible failure mode here, so
+ * a bare UUID is matched against the tail of a prefixed one.
+ *
+ * The direction is deliberately not symmetric in spirit: only a bare id is
+ * allowed to match a prefixed one, never two different prefixes against each
+ * other, so two sessions on different nodes can never be conflated. A v4 UUID
+ * collision is the only way this can go wrong, and that is not a real risk.
+ */
+function sameSession(eventUuid: string | null | undefined, waitedFor: string): boolean {
+  if (!eventUuid) return false
+  if (eventUuid === waitedFor) return true
+
+  if (BARE_UUID.test(eventUuid) && !BARE_UUID.test(waitedFor)) {
+    return waitedFor.endsWith(`-${eventUuid}`)
+  }
+  if (BARE_UUID.test(waitedFor) && !BARE_UUID.test(eventUuid)) {
+    return eventUuid.endsWith(`-${waitedFor}`)
+  }
   return false
 }
 

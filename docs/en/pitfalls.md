@@ -102,6 +102,32 @@ serve it.
 
 ---
 
+## A bad audio URL is not a platform outage
+
+Since 2026-08-21 a source the gateway cannot admit returns `502` with
+`code: playback_source_error` and a `detail` block. It used to return the
+generic `code: unavailable`, which made a permanently broken URL look like a
+transient platform problem and invited a retry loop that could never succeed.
+
+```ts
+catch (error) {
+  if (error instanceof VoicePlaybackSourceError) {
+    error.sourceIndex   // which entry of the list you sent
+    error.reason        // not_found, access_denied, timeout, unsupported, ...
+    error.retryable     // believe this over the 502
+  }
+}
+```
+
+`sourceIndex` is the useful part: with a five-file playlist it names the one at
+fault. Branch on `retryable` rather than on the status, because a 502 is
+normally retryable and most of these are not.
+
+The platform never echoes the URL, its credentials, or the upstream body, so
+`detail` is as specific as the failure gets.
+
+---
+
 ## Live streams are not probed, and are rarely playable
 
 `type: 'stream'` is not validated up front. The command is accepted and failure
@@ -123,12 +149,21 @@ expected is silently wrong rather than rejected.
 
 ## The relay URL must be canonical
 
-`wss://host:443/path`: explicit port, no query string. Anything else is rejected
-with `URL must use canonical wss://host:443/path form`.
+`wss://host:443/path` or, since 2026-08-21, `ws://host:80/path`. The default
+port has to be stated explicitly, the path must be non-empty, and there must be
+no query string.
+
+Note the port belongs to the scheme: `ws://host:443/path` is not canonical, and
+neither is `wss://host:80/path`.
 
 Watch out when validating this yourself: `new URL()` strips the default port
 during normalisation, so `parsed.port` is empty even when the input said `:443`.
 Check the original string.
+
+Plaintext `ws://` no longer needs an operator opt-in, and webhook delivery
+accepts `http://` on the same terms. Both carry live call audio and webhook
+payloads in the clear, so keep the encrypted schemes on anything crossing a
+network you do not control.
 
 Pass per-connection data in `connectionHeaders`, not in a query string.
 
@@ -149,10 +184,11 @@ The relay is also a singleton: creating a second returns 409.
 `pcm_s16le` at 8000, 16000 or 24000 Hz. Earlier the contract accepted any
 multiple of 8 kHz up to 192 kHz. Each direction is chosen independently.
 
-`mulaw` at 8000 is announced in the changelog and the Formats page, and the type
-union accepts it, but as of 2026-08-20 the gateway rejects it during body
-validation with a flat `400 Invalid request body`. The published OpenAPI enum
-agrees with the gateway and lists `pcm_s16le` alone. Use `pcm_s16le`.
+`mulaw` at 8000 is **not available**, whatever an older page may say. The
+gateway rejects it during body validation with a flat `400 Invalid request
+body`, still true on 2026-08-21. The Formats page now labels it "coming soon for
+drop-in Twilio Media Streams compatibility", which matches. The type union keeps
+it so that enabling it later is not a breaking change.
 
 Frames are exactly 20 ms and carry raw audio with no WAV header. Text frames are
 not part of the contract at all: sending one closes the connection with code
@@ -174,6 +210,31 @@ against your endpoint.
 
 Step 1 means your framework must not consume the body first. In Express that
 means `express.raw({ type: 'application/json' })` on the webhook route.
+
+---
+
+## Failure events lose the node prefix
+
+A session id looks like `tB0vs-5f5218ea-f018-4c29-9cca-49d0f3cdd2b5`: a node
+prefix, then a UUID. That is what the create response gives you and what normal
+events carry.
+
+When a session ends through the platform's own error path - `hangup_cause:
+failed`, `hangup_by: system` - the event arrives with the **bare UUID**, prefix
+stripped. Observed on 2026-08-21 across three days of captured traffic: 11 of 11
+failure endings were bare, 14 of 14 normal endings were prefixed.
+
+Correlating strictly on the id you were given therefore drops exactly the events
+that tell you something went wrong, and the symptom is the worst one available:
+a command accepted, then silence until your wait times out.
+
+The library matches a bare UUID against the tail of a prefixed one, in both
+directions, and refuses to match two different prefixes against each other.
+
+Worse, the same session can report twice and contradict itself: a prefixed
+`completed` with `answered: true`, followed ten seconds later by a bare `failed`
+with `hangup_by: system`. Trust the second one; it is the one that matches what
+actually happened.
 
 ---
 

@@ -16,6 +16,7 @@ export type VoiceErrorCode =
   | 'recording_not_active'
   | 'room_full'
   | 'rate_limited'
+  | 'playback_source_error'
   | 'unavailable'
   | 'internal'
   // The vocabulary may grow; unknown codes stay usable instead of being lost.
@@ -26,6 +27,37 @@ export interface VoiceErrorBody {
   error?: string
   code?: VoiceErrorCode
   retry_after?: number
+  /** Present on `playback_source_error`. See {@link PlaybackSourceDetail}. */
+  detail?: PlaybackSourceDetail
+}
+
+/** Why the gateway could not admit one of the audio sources you supplied. */
+export type PlaybackSourceReason =
+  | 'unsupported'
+  | 'not_found'
+  | 'access_denied'
+  | 'timeout'
+  | 'unreachable'
+  | 'rejected'
+  | 'invalid_response'
+  | 'preparation_failed'
+  | (string & {})
+
+/**
+ * The diagnostic block on a `playback_source_error`.
+ *
+ * The platform deliberately never echoes the source URL, its credentials, the
+ * upstream response body, or anything about its own infrastructure, so this is
+ * as specific as the failure gets. `sourceIndex` is what makes it actionable:
+ * it says which entry of the playlist you sent is at fault.
+ */
+export interface PlaybackSourceDetail {
+  reason?: PlaybackSourceReason
+  /** Zero-based index into the `urls` or `prompt_files` you sent. */
+  source_index?: number
+  retryable?: boolean
+  /** Status the source origin returned, when one was received at all. */
+  upstream_status?: number
 }
 
 export interface VoiceErrorContext {
@@ -102,6 +134,45 @@ export class VoiceRateLimitError extends VoiceError {
 /** 502/503/529. Gateway overloaded or a dependency is down. */
 export class VoiceUnavailableError extends VoiceError {}
 
+/**
+ * 502 with `code: playback_source_error`. One of your audio URLs could not be
+ * admitted.
+ *
+ * This is a synchronous failure: the gateway fetches and validates every source
+ * before accepting the command, so there is no webhook to wait for and no
+ * playback was started. Which is good news, because it means the failing URL is
+ * named by index while you still have the request in hand.
+ *
+ * Since 2026-08-21 it has its own code. It was previously reported as the
+ * generic `unavailable`, which made a permanently broken URL look like a
+ * transient platform problem and invited a pointless retry loop.
+ */
+export class VoicePlaybackSourceError extends VoiceUnavailableError {
+  get detail(): PlaybackSourceDetail | null {
+    return this.body?.detail ?? null
+  }
+
+  /** Which entry of the list you sent failed, or null if the platform did not say. */
+  get sourceIndex(): number | null {
+    return this.body?.detail?.source_index ?? null
+  }
+
+  get reason(): PlaybackSourceReason | null {
+    return this.body?.detail?.reason ?? null
+  }
+
+  /**
+   * Follows the platform's own verdict rather than the status code.
+   *
+   * A 502 is retryable in general, but most reasons here are not: a 404 source
+   * or an unsupported format will fail identically forever. The platform says
+   * which case this is, so believe it over the status.
+   */
+  override get retryable(): boolean {
+    return this.body?.detail?.retryable ?? false
+  }
+}
+
 /** The request never reached the platform: DNS, TLS, socket, or timeout. */
 export class VoiceConnectionError extends VoiceError {
   constructor(
@@ -142,6 +213,9 @@ export function errorFromResponse(context: VoiceErrorContext & { operationId?: s
 
   if (code === 'room_full') return new VoiceRoomFullError(message, context)
   if (code === 'rate_limited' || status === 429) return new VoiceRateLimitError(message, context)
+  // A broken audio URL is not a platform outage, and conflating the two costs a
+  // retry loop against something that will never succeed.
+  if (code === 'playback_source_error') return new VoicePlaybackSourceError(message, context)
 
   switch (status) {
     case 401:

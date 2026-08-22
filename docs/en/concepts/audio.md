@@ -224,9 +224,13 @@ The WebSocket relay does not use WAV at all. It carries raw 20 ms frames with no
 header, in `pcm_s16le` at 8000, 16000 or 24000 Hz, chosen independently per
 direction.
 
-`mulaw` at 8000 is documented but **the gateway rejects it** as of 2026-08-20.
-The type union still includes it so that adding it later is not a breaking
-change, but do not build on it yet.
+`mulaw` at 8000 is listed as coming soon, for drop-in Twilio Media Streams
+compatibility, and **the gateway still rejects it** as of 2026-08-21. The type
+union includes it so that enabling it later is not a breaking change, but do not
+build on it yet.
+
+The URL is `wss://host:443/path`, or since 2026-08-21 `ws://host:80/path`: the
+default port stated explicitly, a non-empty path, no query string.
 
 Text frames are not part of the contract: sending one closes the connection with
 code 1003.
