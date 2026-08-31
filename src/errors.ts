@@ -19,13 +19,29 @@ export type VoiceErrorCode =
   | 'playback_source_error'
   | 'unavailable'
   | 'internal'
+  /**
+   * The `Authorization` header is missing or is not `Bearer <app_uuid>:<key>`.
+   * Arrives as a 400, not a 401. See {@link VoiceAuthError}.
+   */
+  | 'invalid_authorization_header'
   // The vocabulary may grow; unknown codes stay usable instead of being lost.
   | (string & {})
 
 export interface VoiceErrorBody {
+  /**
+   * Dropped on 2026-08-27 when the response envelope was standardised. Still
+   * described here because a deployment that has not caught up yet will send it.
+   */
   success?: false
+  /** The human-readable explanation. Named `message` since 2026-08-27. */
+  message?: string
+  /** The pre-2026-08-27 name for {@link VoiceErrorBody.message}. */
   error?: string
   code?: VoiceErrorCode
+  /**
+   * Seconds to wait. Superseded by the `Retry-After` response header on
+   * 2026-08-28 and read only as a fallback. See {@link VoiceRateLimitError}.
+   */
   retry_after?: number
   /** Present on `playback_source_error`. See {@link PlaybackSourceDetail}. */
   detail?: PlaybackSourceDetail
@@ -65,6 +81,14 @@ export interface VoiceErrorContext {
   path: string
   status: number
   body: VoiceErrorBody | null
+  /**
+   * The response headers, when a response arrived at all.
+   *
+   * Retry timing moved out of the body and into the standard `Retry-After`
+   * header on 2026-08-28, so an error that cannot see the headers cannot say
+   * how long the platform asked it to wait.
+   */
+  headers?: Headers | null
   /** W3C trace id from the response. Support asks for this when investigating. */
   traceparent?: string | null
   requestId?: string | null
@@ -77,6 +101,8 @@ export class VoiceError extends Error {
   readonly method: string
   readonly path: string
   readonly body: VoiceErrorBody | null
+  /** The response headers, or null when the request never got a response. */
+  readonly headers: Headers | null
   readonly traceparent: string | null
   /** Correlation id we sent as `Operation-Id`, when the call had one. */
   readonly operationId: string | null
@@ -89,6 +115,7 @@ export class VoiceError extends Error {
     this.method = context.method
     this.path = context.path
     this.body = context.body
+    this.headers = context.headers ?? null
     this.traceparent = context.traceparent ?? null
     this.operationId = context.operationId ?? null
   }
@@ -99,7 +126,18 @@ export class VoiceError extends Error {
   }
 }
 
-/** 401. Credentials missing, malformed, or no longer current. */
+/**
+ * Credentials missing, malformed, or no longer current.
+ *
+ * Usually a 401, but not always. Since 2026-08-27 the platform splits the two
+ * halves of the check: a header that is absent or is not
+ * `Bearer <app_uuid>:<api_key>` fails the request format and comes back as
+ * `400 invalid_authorization_header`, while a well-formed header carrying a key
+ * the platform does not know comes back as `401 unauthorized`. Both are the
+ * same problem for the caller, and letting the first surface as a
+ * {@link VoiceValidationError} would send them looking for a bad field in a
+ * request body that is perfectly fine.
+ */
 export class VoiceAuthError extends VoiceError {}
 
 /** 403. Authenticated but not permitted, e.g. caller ID not on the allow-list. */
@@ -108,10 +146,29 @@ export class VoiceForbiddenError extends VoiceError {}
 /** 404. Includes sessions that have already ended. */
 export class VoiceNotFoundError extends VoiceError {}
 
+/**
+ * 404 because the **path** does not exist, not because the session does not.
+ *
+ * The platform returns `code: not_found` for both, and only the prose differs:
+ * `Session not found` against `No route matches this path`. Without the
+ * distinction a withdrawn endpoint looks exactly like an expired session, which
+ * is the difference between "this call is over" and "this feature is gone".
+ *
+ * This matters right now: the seven sidecar-relay routes under
+ * `/v1/sessions/{uuid}/websocket-relay` answer with this, verified on
+ * 2026-08-25. They are still documented and were withdrawn without a changelog
+ * entry. See {@link RelayResource}.
+ *
+ * The match is on the message text, which is the only signal available. If the
+ * wording changes you get the plain {@link VoiceNotFoundError} back, so nothing
+ * that works today starts failing.
+ */
+export class VoiceRouteNotFoundError extends VoiceNotFoundError {}
+
 /** 409. Conflicts with current state, e.g. a relay already exists. */
 export class VoiceConflictError extends VoiceError {}
 
-/** 409 with `code: room_full`. A count cap, not a rate limit: there is no retry_after. */
+/** 409 with `code: room_full`. A count cap, not a rate limit: there is no Retry-After. */
 export class VoiceRoomFullError extends VoiceConflictError {}
 
 /** 400/415/422. Malformed or semantically invalid request. */
@@ -125,10 +182,56 @@ export class VoiceValidationError extends VoiceError {}
  * one starves the others.
  */
 export class VoiceRateLimitError extends VoiceError {
-  /** Seconds to wait, as reported by the platform. Defaults to 1 when absent. */
+  /**
+   * Seconds to wait, as reported by the platform. Defaults to 1 when absent.
+   *
+   * Taken from the `Retry-After` response header, which is where the platform
+   * has stated it since 2026-08-28. See {@link retryAfterSeconds}.
+   */
   get retryAfter(): number {
-    return this.body?.retry_after ?? 1
+    return retryAfterSeconds(this) ?? 1
   }
+}
+
+/**
+ * The wait the platform asked for, or null when it did not ask for one.
+ *
+ * On 2026-08-28 retry timing moved from a `retry_after` body field to the
+ * standard `Retry-After` response header, on both 429 and 529. The header is
+ * read first and the old body field is kept as a fallback, so a gateway that
+ * has not been redeployed yet is still obeyed rather than being given this
+ * library's own guess.
+ */
+export function retryAfterSeconds(error: VoiceError): number | null {
+  const fromHeader = parseRetryAfterHeader(error.headers?.get('retry-after'))
+  if (fromHeader !== null) return fromHeader
+
+  const fromBody = error.body?.retry_after
+  if (typeof fromBody === 'number' && Number.isFinite(fromBody) && fromBody >= 0) return fromBody
+  return null
+}
+
+/**
+ * RFC 9110 allows `Retry-After` to be either a count of seconds or an HTTP-date,
+ * and both forms are in use, so both are read here.
+ *
+ * A date is turned into a wait against the local clock, which is the one thing
+ * about it that can go wrong: a date already in the past, whether because the
+ * response sat in a queue or because the clock is skewed, would otherwise become
+ * a negative delay. Anything that parses as neither form yields null, so the
+ * caller falls back rather than passing NaN to a timer.
+ */
+function parseRetryAfterHeader(value: string | null | undefined): number | null {
+  if (typeof value !== 'string') return null
+  const raw = value.trim()
+  if (!raw) return null
+
+  const seconds = Number(raw)
+  if (Number.isFinite(seconds)) return seconds > 0 ? Math.ceil(seconds) : 0
+
+  const at = Date.parse(raw)
+  if (Number.isNaN(at)) return null
+  return Math.max(0, Math.ceil((at - Date.now()) / 1000))
 }
 
 /** 502/503/529. Gateway overloaded or a dependency is down. */
@@ -203,8 +306,10 @@ export class VoiceTimeoutError extends Error {
 /**
  * Chooses the right class for a failed response.
  *
- * Note the ordering: `room_full` is a 409 but deserves its own class because
- * it has no `retry_after` and is resolved by freeing a slot, not by waiting.
+ * Note the ordering: the `code` is consulted before the status, because the two
+ * do not always agree. `room_full` is a 409 but deserves its own class because
+ * it has no retry timing and is resolved by freeing a slot, not by waiting, and
+ * `invalid_authorization_header` arrives as a 400 while being an auth problem.
  */
 export function errorFromResponse(context: VoiceErrorContext & { operationId?: string | null }): VoiceError {
   const { status, body } = context
@@ -212,6 +317,10 @@ export function errorFromResponse(context: VoiceErrorContext & { operationId?: s
   const message = describe(context)
 
   if (code === 'room_full') return new VoiceRoomFullError(message, context)
+  // A malformed or missing Authorization header is reported as a 400, so the
+  // status alone would file it under "fix your request body" when the thing to
+  // fix is the credentials.
+  if (code === 'invalid_authorization_header') return new VoiceAuthError(message, context)
   if (code === 'rate_limited' || status === 429) return new VoiceRateLimitError(message, context)
   // A broken audio URL is not a platform outage, and conflating the two costs a
   // retry loop against something that will never succeed.
@@ -223,7 +332,9 @@ export function errorFromResponse(context: VoiceErrorContext & { operationId?: s
     case 403:
       return new VoiceForbiddenError(message, context)
     case 404:
-      return new VoiceNotFoundError(message, context)
+      return /no route matches/i.test(messageOf(body))
+        ? new VoiceRouteNotFoundError(message, context)
+        : new VoiceNotFoundError(message, context)
     case 409:
       return new VoiceConflictError(message, context)
     case 400:
@@ -242,13 +353,28 @@ export function errorFromResponse(context: VoiceErrorContext & { operationId?: s
 }
 
 /**
+ * The prose the platform sent, under whichever name it used.
+ *
+ * The envelope was standardised on 2026-08-27 and the field became `message`;
+ * before that it was `error`. The new name is read first, but the old one is
+ * still read after it: the platform has changed the shape of this envelope more
+ * than once, and a released library that meets an older or reverted gateway
+ * should still be able to say what went wrong instead of falling back to a bare
+ * status code.
+ */
+function messageOf(body: VoiceErrorBody | null | undefined): string {
+  const raw = body?.message ?? body?.error
+  return typeof raw === 'string' ? raw : ''
+}
+
+/**
  * The gateway sometimes answers with an HTML page rather than the JSON
  * envelope, for example when it is being redeployed or a proxy intervenes.
  * Surfacing that raw markup as the message is useless, so it is replaced.
  */
 function describe(context: VoiceErrorContext): string {
-  const raw = context.body?.error
-  const looksLikeHtml = typeof raw === 'string' && /^\s*<(!doctype|html)/i.test(raw)
+  const raw = messageOf(context.body)
+  const looksLikeHtml = /^\s*<(!doctype|html)/i.test(raw)
 
   if (!raw || looksLikeHtml) {
     if (context.status === 0) return 'Could not reach the platform'

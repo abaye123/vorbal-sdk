@@ -36,7 +36,8 @@ export interface RoomPlayOptions {
 /** A room recording in progress. */
 export interface RoomRecordingHandle {
   recordingUuid: RecordingUuid
-  pullUrl: string
+  /** Renamed from `pullUrl` on 2026-08-29, when the wire field became `media_url`. */
+  mediaUrl: string
   expiresAt: string
   stop(): Promise<RecordingEndedEvent>
 }
@@ -167,7 +168,13 @@ export class Room {
     return this.#deps.rooms.playbackResume(this.roomId)
   }
 
-  /** 0 to 200, where 100 is unchanged. Not the same scale as member volume. */
+  /**
+   * 0 to 200, where 100 is unchanged. Not the same scale as member volume.
+   *
+   * A room that has just been created reports `playbackVolume: 0` rather than
+   * the 100 the scale calls unchanged, so set this explicitly if the first
+   * playback has to be audible.
+   */
   setPlaybackVolume(volume: RoomPlaybackVolume): Promise<unknown> {
     return this.#deps.rooms.setPlaybackVolume(this.roomId, volume)
   }
@@ -180,13 +187,40 @@ export class Room {
     return this.#deps.rooms.unmute(sessionUuid)
   }
 
-  /** 1 to 9, where 5 is unchanged. Not the same scale as playback volume. */
+  /**
+   * 1 to 9, where 5 is unchanged and 1 is quiet rather than silent. Not the
+   * same scale as playback volume, whatever the published spec says.
+   *
+   * `direction` is named relative to the member: `to_member` is how loudly they
+   * hear the room, `from_member` is how loudly the room hears them. Those
+   * replaced `out` and `in` on 2026-08-30.
+   */
   setMemberVolume(
     sessionUuid: SessionUuid,
     volume: MemberVolume,
     direction: VolumeDirection = 'both',
   ): Promise<unknown> {
     return this.#deps.rooms.setMemberVolume(sessionUuid, volume, direction)
+  }
+
+  /**
+   * Notifies when a member's volume changes, or fails to.
+   *
+   * Since 2026-08-30 a volume command produces exactly one of the two events,
+   * never both, so a listener here sees each request resolved once.
+   */
+  onVolumeChange(listener: (sessionUuid: SessionUuid, applied: boolean) => void): () => void {
+    const router = this.#router('onVolumeChange')
+    const offChanged = router.on('room.member.volume_changed', (event) => {
+      if (event.roomId === this.roomId) listener(event.sessionUuid, true)
+    })
+    const offFailed = router.on('room.member.volume_change_failed', (event) => {
+      if (event.roomId === this.roomId) listener(event.sessionUuid, false)
+    })
+    return () => {
+      offChanged()
+      offFailed()
+    }
   }
 
   /**
@@ -208,7 +242,8 @@ export class Room {
     const deps = this.#deps
     return {
       recordingUuid: available.recordingUuid,
-      pullUrl: available.pullUrl,
+      // `pullUrl` only appears on a delivery emitted before the 2026-08-29 rename.
+      mediaUrl: available.mediaUrl ?? available.pullUrl!,
       expiresAt: available.expiresAt,
       stop: () =>
         router.runCommand<RecordingEndedEvent>(() => deps.rooms.stopRecording(roomId), {

@@ -7,25 +7,46 @@ audio both ways, twenty milliseconds at a time.
 That is what makes a conversational agent possible, and it is also where all the
 real-time problems live.
 
-> **Status, 2026-08-21.** The relay has not yet worked against the live
-> platform. Attaching one produced `websocket_relay.failed` with
-> `connection_failed` and `http_status: 0`, with no inbound connection attempt
-> visible from our side, reproducing through two independent tunnels both
-> provably reachable over WSS from the public internet.
+> **Status, 2026-08-31. The sidecar relay is gone, and that is now official.**
+> All seven routes under `/v1/sessions/{uuid}/websocket-relay` answer
+> `404 No route matches this path` - the same body a route that never existed
+> returns, and unlike every other session subroute, which still answers
+> `Session not found`. Re-probed today: still gone. A changelog entry dated
+> 2026-08-23 now describes the removal as intentional; that entry was not there
+> on 08-25 when the routes were first found missing.
 >
-> The platform added a `reason` field on 2026-08-20 that classifies exactly this
-> class of failure, which is the diagnostic that was missing. Retry the attach
-> and read `reason` before assuming anything: see
-> [When it fails, read `reason` first](#when-it-fails-read-reason-first).
+> The event names moved too. `websocket_relay.*` went back to `websocket.*` on
+> 2026-08-24, and the failure reason `relay_precondition_failed` became
+> `connection_precondition_failed` on 08-30.
 >
-> Everything below is written against the documented contract and the library
-> implements it, but treat it as unconfirmed against production.
+> Before that they were reachable but never worked: attaching produced
+> `websocket.failed` with `connection_failed` and `http_status: 0`, with no
+> inbound connection attempt visible from our side, through two independent
+> tunnels both provably reachable over WSS from the public internet. On
+> 2026-08-31 the platform reported fixing delivery of the standalone WebSocket
+> lifecycle webhooks, which is a different claim from fixing the connection
+> itself - verify before you trust it.
+>
+> **The standalone WebSocket session is unaffected** and creates successfully.
+> Use it, and put it in a room with the call. That is the first section below.
+>
+> This library keeps the sidecar methods and reports the failure as
+> `VoiceRouteNotFoundError`, which you can tell apart from an expired session.
+> Everything else below is written against the documented contract.
+>
+> One trap while you test: a session's `state` reaching `answered` proves
+> nothing. A standalone session pointed at a host running no WebSocket server at
+> all reports the same `answered` as one pointed at a working server. Only
+> `websocket.connected` and `websocket.failed` tell you what happened.
 
 ---
 
 ## Two ways to attach
 
 ### Sidecar relay: your server listens in on one call
+
+**Currently returns 404.** Kept here because the removal was never announced and
+the platform's own documentation still describes it; see the status note above.
 
 ```ts
 await voice.call(sessionUuid).attachRelay({
@@ -65,21 +86,21 @@ between calls without reconnecting.
 ## The URL must be canonical
 
 ```
-wss://host:443/path        encrypted
-ws://host:80/path          plaintext, since 2026-08-21
+wss://host/path            encrypted
+wss://host:8443/path       any port from 1 to 65535
+ws://host:3000/path        plaintext, since 2026-08-21
 ```
 
-The default port stated explicitly, a non-empty path, and no query string.
+A `ws://` or `wss://` scheme, any TCP port, a non-empty path, and no query
+string. That is the whole rule as of 2026-08-23.
 
-The port belongs to the scheme, so `ws://host:443/path` is not canonical either.
+It was much stricter three days earlier - default port only, written out
+explicitly - so if you are working from an older example or your own validator,
+check it. The library only rejects what the platform actually refuses, because a
+client that rejects a working URL is worse than one that checks nothing.
+
 Plaintext no longer needs an operator opt-in, but the relay carries live call
 audio, so `wss://` is the right default on any network you do not control.
-
-There is a trap if you validate this yourself: `new URL()` strips the default
-port during normalisation, so `parsed.port` is empty even when the input said
-`:443` explicitly. Check the original string. The library does this and rejects
-locally, so you get an immediate error rather than a confusing one from the
-gateway.
 
 Per-connection data goes in `connectionHeaders`, not in a query string.
 Platform-owned header names are rejected.
@@ -88,7 +109,13 @@ Platform-owned header names are rejected.
 
 ## When it fails, read `reason` first
 
-`websocket_relay.failed` carries `error` and `http_status`, and since
+> **`reason` is announced but not yet sent.** Seven live `websocket.failed`
+> events captured on 2026-08-25 carried `error: connection_failed` and
+> `http_status: 0` and no `reason` field, five days after it was announced. The
+> library types it optional for exactly this reason. Read it if it is there;
+> do not build a branch that assumes it.
+
+`websocket.failed` carries `error` and `http_status`, and since
 2026-08-20 also a **`reason`**, a closed enum that says what actually went
 wrong. This matters more than it sounds: `http_status` is `0` for anything that
 fails before a handshake response, so before `reason` existed a DNS failure, a
@@ -100,11 +127,11 @@ TLS failure and a codec mismatch were indistinguishable.
 | `destination_unreachable` | DNS, and whether anything is listening on that host and port |
 | `tls_failed` | the certificate chain, and that the host is not behind a tunnel that terminates TLS oddly |
 | `handshake_rejected` | your own server: it answered the upgrade and said no |
-| `relay_precondition_failed` | the session state, and whether a relay is already attached |
+| `connection_precondition_failed` | the session state. Renamed from `relay_precondition_failed` on 2026-08-30 |
 
 ```ts
-events.on('websocket_relay.failed', (event) => {
-  logger.error({ reason: event.reason, error: event.error, status: event.httpStatus }, 'relay failed')
+events.on('websocket.failed', (event) => {
+  logger.error({ reason: event.reason, error: event.error, status: event.httpStatus }, 'websocket failed')
 })
 ```
 
@@ -117,13 +144,25 @@ assuming one. Keep whatever handling of `error` you already have.
 
 ## The wire format
 
-- **`pcm_s16le`** at 8000, 16000 or 24000 Hz, chosen independently per direction
+- **`pcm_s16le`** at any multiple of 8 kHz from 8 kHz to 192 kHz, chosen
+  independently per direction
+- **`mulaw`** at 8000 Hz, for Twilio Media Streams compatibility
 - frames are exactly **20 ms**, raw audio, **no WAV header**
 - **text frames are not part of the contract**: sending one closes the connection
   with code 1003
 
-`mulaw` at 8000 is listed as coming soon, for Twilio Media Streams
-compatibility, and the gateway still rejects it. Use `pcm_s16le`.
+`mulaw` finally works. It was announced on 2026-08-19, walked back to "coming
+soon", announced again on 2026-08-23, and rejected at body validation on every
+one of those days. It was accepted for the first time on **2026-08-25**.
+
+One trap if you build the body yourself: `sample_rate` must be the **integer**
+`8000`. The published OpenAPI types it as the string `"8000"`, and the gateway
+rejects the string with `400 Invalid request body`.
+
+The `pcm_s16le` range moved too. It was any multiple of 8 kHz, narrowed to
+8000/16000/24000 for a few days in August 2026, and is wide again: 48000 and
+192000 were both accepted on 2026-08-25. `RELAY_SAMPLE_RATES` is exported if you
+want the list at runtime.
 
 At 8 kHz, 20 ms is 160 samples, which is 320 bytes. At 16 kHz it is 640 bytes.
 Get this wrong and the audio still arrives, just at the wrong speed - which

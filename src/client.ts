@@ -2,7 +2,10 @@ import { Call, type CallDeps } from './call.js'
 import { Room, type RoomDeps } from './room.js'
 import { Transport, type TransportOptions } from './http.js'
 import {
+  AppResource,
   DtmfResource,
+  MessagesResource,
+  PaymentsResource,
   PlaybackResource,
   RecordingResource,
   RelayResource,
@@ -44,6 +47,18 @@ export class VoiceClient {
   readonly recording: RecordingResource
   readonly rooms: RoomsResource
   readonly relay: RelayResource
+  readonly messages: MessagesResource
+  readonly payments: PaymentsResource
+  /**
+   * The application's own configuration: webhook URL, blocked events, the
+   * numbers it may dial from and be reached on, and its room limits.
+   */
+  readonly app: AppResource
+  /**
+   * @deprecated The platform replaced the webhook-specific routes with the
+   * application-configuration ones on 2026-08-27. This is `app` under its old
+   * name and will be removed; use {@link VoiceClient.app}.
+   */
   readonly webhookConfig: WebhookConfigResource
   readonly events: EventRouter | undefined
 
@@ -55,7 +70,10 @@ export class VoiceClient {
     this.recording = new RecordingResource(this.transport)
     this.rooms = new RoomsResource(this.transport)
     this.relay = new RelayResource(this.transport)
-    this.webhookConfig = new WebhookConfigResource(this.transport)
+    this.messages = new MessagesResource(this.transport)
+    this.payments = new PaymentsResource(this.transport)
+    this.app = new AppResource(this.transport)
+    this.webhookConfig = this.app
     this.events = options.events
   }
 

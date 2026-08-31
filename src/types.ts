@@ -25,7 +25,10 @@ export type OperationId = string
 
 export type SessionUuid = string
 export type RoomId = string
+/** `rec_` followed by a lowercase v4 UUID. */
 export type RecordingUuid = string
+/** `msg_` followed by a lowercase v4 UUID. */
+export type MessageUuid = string
 
 // ----------------------------------------------------------------- sessions
 
@@ -103,32 +106,132 @@ export interface DialOptions {
   maxDurationSec: number
 }
 
+/**
+ * Why an inbound call is being refused, chosen by you rather than inferred.
+ *
+ * The value is mapped onto a SIP response code, so it is what the caller's
+ * carrier reports back to them: `busy` gives a busy tone, `number_not_found`
+ * tells the network the number does not exist. It reappears as `hangupCause`
+ * on the `session.ended` that follows.
+ *
+ * Added 2026-08-30 together with {@link SessionsResource.cancel}. Before that
+ * the only way to refuse a call was to answer it and hang up, which billed the
+ * caller for a connected call.
+ */
+export type RejectReason = 'busy' | 'invalid_number' | 'number_not_found' | 'rejected' | 'timeout'
+
 // ----------------------------------------------------------------- playback
 
 /**
- * Only WAV is supported for finite files. MP3 is listed as planned.
- * The gateway fetches and validates each URL before admitting the command, so
- * an unreachable file fails synchronously and emits no webhook.
+ * Finite files, played back to back.
+ *
+ * WAV has always worked; **MP3 was added on 2026-08-30** and is accepted on the
+ * same field. The gateway fetches and validates each URL before admitting the
+ * command, so an unreachable file fails synchronously and emits no webhook.
+ *
+ * The field is `urls`. It was `files` at one point and the old name is now
+ * rejected with `400`, verified against the live API on 2026-08-31.
  */
 export interface PlayFiles {
   type: 'files'
   /** Played back to back as one continuous playlist. */
   urls: string[]
-  /** Only valid with exactly one file. */
+  /** Only valid with exactly one file. Up to 24 hours. */
   offsetMs?: number
 }
 
-/** A single live HTTP/HTTPS stream, played until replaced or stopped. */
+/**
+ * A hosted live AAC stream, played until replaced or stopped.
+ *
+ * Narrowed on 2026-08-30. Until then `stream` also covered audio you generated
+ * yourself and uploaded; that half became {@link PlayPush}. If you are handing
+ * the platform a URL somebody else is broadcasting, this is still the one you
+ * want.
+ */
 export interface PlayStream {
   type: 'stream'
   url: string
 }
 
-/** Indefinite silence. Useful to hold the line open. */
+/**
+ * Indefinite silence. Useful to hold the line open.
+ *
+ * Bare: no other field is allowed. Sending `duration_ms` is rejected with
+ * `400`, verified against the live API on 2026-08-31 - silence runs until
+ * something else replaces or stops it. Admission became fully asynchronous
+ * (`202`) on 2026-08-30, so the command is confirmed by a webhook like every
+ * other playback rather than by the response.
+ */
 export interface PlaySilence {
   type: 'silence'
 }
 
+/**
+ * Every sample rate push playback accepts.
+ *
+ * Deliberately **not** {@link RELAY_SAMPLE_RATES}: the WebSocket routes take any
+ * multiple of 8 kHz up to 192 kHz, while push takes exactly these four. `96000`
+ * is a valid relay rate and is rejected here, verified against the live API on
+ * 2026-08-31.
+ */
+export const PUSH_SAMPLE_RATES = [8000, 16000, 24000, 48000] as const
+
+/** A sample rate push playback accepts. Derived from {@link PUSH_SAMPLE_RATES}. */
+export type PushSampleRate = (typeof PUSH_SAMPLE_RATES)[number]
+
+/**
+ * The wire format of audio you are going to push into a session.
+ *
+ * **The published OpenAPI is wrong about `sample_rate` here.** It types it as a
+ * string enum (`"8000" | "16000" | "24000" | "48000"`), and the live gateway
+ * rejects the string with `400 The request body is invalid` and requires the
+ * integer. Verified 2026-08-31. This is the same spec bug as the one on
+ * {@link RelayAudioFormat}, in a second place.
+ */
+// prettier-ignore
+// One variant per line: the pairing of encoding and sample rate is the point.
+export type PushMediaFormat =
+  | { encoding: 'pcm_s16le'; sampleRate: PushSampleRate }
+  | { encoding: 'mulaw'; sampleRate: 8000 }
+
+/**
+ * Audio you generate yourself and stream into the session.
+ *
+ * New on 2026-08-30, and the replacement for the old `type: 'stream'` plus your
+ * own upload URL. The play command answers with an {@link IngestTarget}; you
+ * then send the raw bytes to it. {@link PlaybackResource.pushAudio} does both
+ * halves.
+ *
+ * Note that the platform's own playback page still documents the superseded
+ * flow (`type: "stream"` carrying a `media_format`, uploaded with `PUT`). That
+ * shape is dead: it is rejected with `400 The request body is invalid`,
+ * verified 2026-08-31. Follow this type, not that page.
+ */
+export interface PlayPush {
+  type: 'push'
+  mediaFormat: PushMediaFormat
+}
+
+/**
+ * Where to send pushed audio, as the platform reports it.
+ *
+ * `url` is absolute and must be used as given. The request must also carry the
+ * ordinary `Authorization: Bearer <app_uuid>:<api_key>` header on top of
+ * `headers`: the target is scoped to the operation, not signed in place of your
+ * credentials.
+ *
+ * `expiresAt` bounds when the request may be **opened**, not how long it may
+ * run: a stream accepted before the deadline can keep sending afterwards.
+ */
+export interface IngestTarget {
+  url: string
+  method: 'POST'
+  /** Send these as given. Today that is `Content-Type: application/octet-stream`. */
+  headers: Record<string, string>
+  expiresAt: Timestamp
+}
+
+/** The three sources `play()` takes. Pushed audio goes through `push()` instead. */
 export type PlaybackSource = PlayFiles | PlayStream | PlaySilence
 
 export type PlaybackStatus = 'stopped' | 'playing' | 'paused' | (string & {})
@@ -171,27 +274,83 @@ export type DtmfSequenceItem =
 
 // ---------------------------------------------------------------- recording
 
+/** `stereo` puts each leg on its own channel, so speakers can be told apart. */
+export type RecordingChannels = 'mono' | 'stereo'
+
 /**
- * Output is 8 kHz mono WAV with both legs mixed. The format is not configurable.
+ * Which legs to capture. `session_in` is what the far end says, `session_out`
+ * is what the platform plays to them, `both` is the mix.
+ */
+export type RecordingDirection = 'both' | 'session_in' | 'session_out'
+
+/**
+ * How to record.
+ *
+ * `channels` and `direction` became **required on the wire** on 2026-08-30:
+ * omitting `channels` answers `400 The "channels" field is required`, verified
+ * live. They are optional here and always sent, defaulted from
+ * {@link RECORDING_DEFAULTS} to `mono` and `both` - which is exactly what the
+ * endpoint produced when it had no such fields, so upgrading this library does
+ * not quietly change what your existing recordings contain.
  */
 export interface RecordingOptions {
+  /** Defaults to `mono`. */
+  channels?: RecordingChannels
+  /** Defaults to `both`. */
+  direction?: RecordingDirection
   enableVoiceActivityEvents?: boolean
   /** Required whenever voice activity events are enabled. */
   voiceActivity?: VoiceActivityConfig
+  /**
+   * Keep masked stretches and stretches with no recordable audio in the
+   * artifact, so its timeline still lines up with the call. With `false` they
+   * are cut out and the file is shorter than the call. Added 2026-08-30; it
+   * also decides whether `recording.ended` counts those periods in `duration`.
+   */
+  includeGaps?: boolean
+  /**
+   * Hold the recording until the call is actually answered, instead of
+   * capturing ringback. Added 2026-08-26. Only meaningful before answer.
+   */
+  startOnlyAfterAnswer?: boolean
 }
 
 export interface VoiceActivityConfig {
-  /** Roughly 25 for noisy environments, 50 for ordinary calls, 75 for quiet ones. */
+  /** 0 to 100. Roughly 25 for noisy environments, 50 for ordinary calls, 75 for quiet ones. */
   sensitivity: number
-  /** Minimum continuous speech before `recording.speech.started`. */
+  /** Minimum continuous speech before `recording.speech.started`. 20 ms to 5 s. */
   speechDurationMs: number
-  /** Continuous silence before `recording.speech.ended`. From 20 ms up to an hour. */
+  /** Continuous silence before `recording.speech.ended`. 20 ms up to an hour. */
   silenceDurationMs: number
+}
+
+/**
+ * A recording as the platform lists it.
+ *
+ * Recordings became addressable resources on 2026-08-30, which is what makes
+ * this readable at all: before that a recording had no URL of its own and the
+ * only way to learn about one was to catch its webhook.
+ */
+export interface SessionRecording {
+  recordingUuid: RecordingUuid
+  status: string
+  channels: RecordingChannels | (string & {})
+  direction: RecordingDirection | (string & {})
+  includeGaps: boolean
+  createdAt: Timestamp
 }
 
 // -------------------------------------------------------------------- rooms
 
-/** Member volume runs 1 to 9, where 5 is unchanged. */
+/**
+ * Member volume runs 1 to 9, where 5 is unchanged and 1 is quietest.
+ *
+ * 1 is **not** silence: mute the member for that. The published OpenAPI says
+ * this route takes 0 to 200; it does not, and 150 comes back as
+ * `400 The "volume" field must be at most 9`, verified live on 2026-08-31. The
+ * 0-to-200 scale belongs to {@link RoomPlaybackVolume}, which is a different
+ * route, and the spec appears to have copied it onto both.
+ */
 export type MemberVolume = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
 
 /**
@@ -200,8 +359,20 @@ export type MemberVolume = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
  */
 export type RoomPlaybackVolume = number
 
-/** `out` is how loudly the member hears the room, `in` is how loudly they are heard. */
-export type VolumeDirection = 'in' | 'out' | 'both'
+/**
+ * Which leg of a member's audio to adjust, named relative to the member.
+ *
+ * `to_member` is how loudly they hear the room; `from_member` is how loudly the
+ * room hears them.
+ *
+ * Renamed from `in`/`out` on 2026-08-30, and there is no compatibility alias:
+ * the old values come back as
+ * `400 The "direction" field must be one of: to_member, from_member, both`,
+ * verified live on 2026-08-31. The WebSocket media-format fields keep
+ * `from_session`/`to_session` because those are named relative to the session,
+ * not the member, which is why only this one moved.
+ */
+export type VolumeDirection = 'from_member' | 'to_member' | 'both'
 
 export interface RoomSummary {
   roomId: RoomId
@@ -209,11 +380,28 @@ export interface RoomSummary {
   createdAt: Timestamp
 }
 
+/** Options accepted when a room is created. */
+export interface CreateRoomOptions {
+  /**
+   * Emit `room.member.voice_activity_changed` as members start and stop
+   * talking. Off by default, and it cannot be turned on afterwards: a room
+   * created without it never reports voice activity. Added 2026-08-30.
+   */
+  voiceActivityEvents?: boolean
+}
+
 export interface RoomStatus extends RoomSummary {
   playbackStatus: PlaybackStatus
   playbackUrls: string[]
   playbackOperationUuid: OperationId
+  /**
+   * A freshly created room reports `0` here, not the `100` that the scale calls
+   * unchanged, verified on 2026-08-31. Read it, do not assume it, and set the
+   * volume explicitly if it matters before the first playback.
+   */
   playbackVolume: RoomPlaybackVolume
+  /** Whether the room was created with voice activity events enabled. */
+  voiceActivityEvents: boolean
 }
 
 export interface RoomMember {
@@ -224,25 +412,40 @@ export interface RoomMember {
 // ----------------------------------------------------------- websocket relay
 
 /**
+ * Every sample rate the gateway accepts for `pcm_s16le`: multiples of 8 kHz
+ * from 8 kHz to 192 kHz.
+ *
+ * The range narrowed to 8000/16000/24000 for a few days in August 2026 and then
+ * widened again. Verified against the live API on 2026-08-25 at the bottom,
+ * middle and top of the range.
+ */
+export const RELAY_SAMPLE_RATES = [
+  8000, 16000, 24000, 32000, 40000, 48000, 56000, 64000, 72000, 80000, 88000, 96000, 104000, 112000, 120000,
+  128000, 136000, 144000, 152000, 160000, 168000, 176000, 184000, 192000,
+] as const
+
+/** A sample rate `pcm_s16le` accepts. Derived from {@link RELAY_SAMPLE_RATES}. */
+export type RelaySampleRate = (typeof RELAY_SAMPLE_RATES)[number]
+
+/**
  * Supported profiles, per direction:
- *   pcm_s16le at 8000, 16000 or 24000 Hz
- *   mulaw     at 8000 Hz only, announced but not yet deployed
+ *   pcm_s16le at any multiple of 8 kHz from 8 kHz to 192 kHz
+ *   mulaw     at 8000 Hz only
  *
  * Modelled as a union so an unsupported pairing fails to compile rather than
  * being rejected mid-call.
  *
- * `mulaw` is documented in the changelog and in the Formats page, but as of
- * 2026-08-20 the gateway rejects it during body validation with
- * `400 Invalid request body`, and the published OpenAPI enum lists `pcm_s16le`
- * alone. It is kept in the union because the intent is clearly published and it
- * would otherwise be a breaking change to add later; prefer `pcm_s16le` until
- * a changelog entry confirms the rollout.
+ * `mulaw` was announced three times and rejected at body validation each time,
+ * on 2026-08-19, 08-21 and 08-23. It is **live as of 2026-08-25**, verified by
+ * a `201` on a real session create. Note that `sample_rate` must be the integer
+ * `8000`: the published OpenAPI types it as the string `"8000"`, and the
+ * gateway rejects the string with `400 Invalid request body`.
  */
 // prettier-ignore
 // One variant per line: the pairing of encoding and sample rate is the whole
 // point of the union, and a single folded line hides it.
 export type RelayAudioFormat =
-  | { encoding: 'pcm_s16le'; sampleRate: 8000 | 16000 | 24000 }
+  | { encoding: 'pcm_s16le'; sampleRate: RelaySampleRate }
   | { encoding: 'mulaw'; sampleRate: 8000 }
 
 export interface RelayMediaFormat {
@@ -254,8 +457,12 @@ export interface RelayMediaFormat {
 
 export interface RelayOptions {
   /**
-   * Must be canonical: `wss://host:443/path`, with an explicit port and no
+   * `ws://` or `wss://`, any TCP port from 1 to 65535, a non-empty path and no
    * query string. The host must resolve to a public address.
+   *
+   * The port rule moved twice in three days: until 2026-08-21 only `wss://` was
+   * accepted, and until 2026-08-23 the port had to be the scheme's default and
+   * written out explicitly. Per-connection data goes in `connectionHeaders`.
    */
   url: string
   mediaFormat: RelayMediaFormat
@@ -282,4 +489,130 @@ export interface CommandAck {
 export interface DialAck {
   sessionUuid: SessionUuid
   status: 'dialing' | (string & {})
+}
+
+/**
+ * A started recording.
+ *
+ * The `recordingUuid` is the point of the 2026-08-30 change: stop, mask and
+ * unmask are now addressed to one recording rather than to the session, so this
+ * value is what the rest of the recording's life hangs off. Keep it.
+ */
+export interface RecordingStartAck extends CommandAck {
+  recordingUuid: RecordingUuid
+}
+
+/** A push playback that was admitted, with the target to send the bytes to. */
+export interface PushPlaybackAck extends CommandAck {
+  ingest: IngestTarget
+}
+
+// ---------------------------------------------------------------------- SMS
+
+export type MessageSendingStatus = 'queued' | 'sent' | (string & {})
+
+/** `unknown` is terminal but is not a failure: monitoring ended undecided. */
+export type MessageDeliveryStatus = 'pending' | 'delivered' | 'failed' | 'unknown' | (string & {})
+
+export interface SendMessageOptions {
+  /**
+   * One of the app's `smsIdentities`. Either an E.164 number or an
+   * alphanumeric sender id of up to 11 characters. Anything else is refused,
+   * and an app with no identities provisioned cannot send at all.
+   */
+  from: string
+  /** E.164 with a leading `+`. */
+  to: E164
+  /** 1 to 1600 characters. Segmentation is the platform's problem, not yours. */
+  text: string
+}
+
+export interface SmsMessage {
+  messageUuid: MessageUuid
+  channel: 'sms' | (string & {})
+  direction: 'outbound' | (string & {})
+  from?: string
+  to?: E164
+  text?: string
+  sendingStatus: MessageSendingStatus
+  deliveryStatus: MessageDeliveryStatus
+  createdAt: Timestamp
+  updatedAt?: Timestamp
+}
+
+// ----------------------------------------------------------------- payments
+
+/** `card_` followed by a lowercase v4 UUID. Never the digits. */
+export type CardUuid = string
+/** `cvv_` followed by a lowercase v4 UUID. Never the digits. */
+export type CvvUuid = string
+
+/**
+ * How to collect card or CVV digits from the caller.
+ *
+ * Every field except the prompt is required by the endpoint, so all of them are
+ * sent. The digits never reach this library, your server or your logs; the
+ * collection happens inside the platform's trusted path and reports back an
+ * opaque reference.
+ */
+export interface PaymentCollectOptions {
+  /** 1000 to 300000 ms. Long enough for someone to find their card. */
+  firstDigitTimeoutMs: number
+  /** 100 to 10000 ms. */
+  betweenDigitsTimeoutMs: number
+  /** May be empty to disable terminators, but the field itself is required. */
+  terminators: DtmfTerminator[]
+  /** WAV or MP3 URLs played before collecting. */
+  promptFiles?: string[]
+}
+
+export type PaymentCurrency = 'ils' | (string & {})
+export type PaymentProvider = 'nedarim' | (string & {})
+
+export interface ChargeOptions {
+  /** From `payment.card.collected`. Single-use. */
+  cardUuid: CardUuid
+  /** From `payment.cvv.collected`. Single-use. */
+  cvvUuid: CvvUuid
+  /** 1 to 12. */
+  expMonth: number
+  /** Four digits, 2000 to 9999. */
+  expYear: number
+  /**
+   * The smallest unit of `currency`, so agorot for `ils`. Nedarim settles whole
+   * shekels only, so an `ils` amount that is not divisible by 100 is refused.
+   */
+  amount: number
+  currency: PaymentCurrency
+  provider: PaymentProvider
+  /** Seven digits, assigned to your application. Not a secret. */
+  terminalNumber: string
+}
+
+// ------------------------------------------------------------ app configuration
+
+export interface AppLimits {
+  maxRooms: number
+  /** Null when the platform imposes no per-room cap on this app. */
+  maxMembersPerRoom: number | null
+}
+
+/**
+ * Everything the platform will tell an application about itself.
+ *
+ * Worth reading at start-up rather than hard-coding: `outboundCallerIds` is the
+ * list a dial's `from` is checked against, `smsIdentities` is the same for a
+ * message's `from`, and both are provisioning state that changes without a
+ * deployment of yours.
+ */
+export interface AppConfiguration {
+  appUuid: string
+  /** Null when no endpoint is configured, in which case no webhooks are sent. */
+  webhookUrl: string | null
+  /** Event names this app has asked not to receive. */
+  blockedWebhookEvents: string[]
+  inboundPhoneNumbers: E164[]
+  outboundCallerIds: E164[]
+  smsIdentities: string[]
+  limits: AppLimits
 }

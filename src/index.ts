@@ -21,15 +21,32 @@ export {
   RecordingResource,
   RoomsResource,
   RelayResource,
+  MessagesResource,
+  PaymentsResource,
+  AppResource,
+  // The pre-2026-08-27 name for AppResource, kept so an application holding it
+  // reaches the routes that still exist.
   WebhookConfigResource,
+  uploadPushedAudio,
 } from './resources.js'
-export type { CommandOptions, StandaloneWebsocketOptions, PlayFilesLooping } from './resources.js'
+export { COLLECT_DEFAULTS, DEFAULT_KEY_DURATION_MS, RECORDING_DEFAULTS } from './resources.js'
+export type {
+  CommandOptions,
+  IdempotentCommandOptions,
+  ListSessionsResult,
+  PlayFilesLooping,
+  PushAudioBody,
+  PushAudioOptions,
+  PushCredentials,
+  StandaloneWebsocketOptions,
+} from './resources.js'
 
 export {
   VoiceError,
   VoiceAuthError,
   VoiceForbiddenError,
   VoiceNotFoundError,
+  VoiceRouteNotFoundError,
   VoiceConflictError,
   VoiceRoomFullError,
   VoiceValidationError,
@@ -39,6 +56,7 @@ export {
   VoiceConnectionError,
   VoiceTimeoutError,
   errorFromResponse,
+  retryAfterSeconds,
 } from './errors.js'
 export type {
   VoiceErrorCode,
@@ -49,9 +67,23 @@ export type {
 } from './errors.js'
 
 export type * from './types.js'
-// The one runtime value in types.ts, so `export type *` above does not carry it.
-export { HANGUP_CAUSES } from './types.js'
+// The runtime values in types.ts, which `export type *` above does not carry.
+export { HANGUP_CAUSES, PUSH_SAMPLE_RATES, RELAY_SAMPLE_RATES } from './types.js'
 
 // Event types are re-exported here so the common case needs one import only.
-export { KNOWN_EVENT_NAMES, isKnownEvent, isRetryableHangup } from './webhooks/events.js'
-export type { VoiceEvent, VoiceEventName, EventOf, RelayFailureReason } from './webhooks/events.js'
+export {
+  KNOWN_EVENT_NAMES,
+  PLATFORM_EVENT_NAMES,
+  DEPRECATED_EVENT_ALIASES,
+  eventNameAliases,
+  isKnownEvent,
+  isRetryableHangup,
+} from './webhooks/events.js'
+export type {
+  VoiceEvent,
+  VoiceEventName,
+  EventOf,
+  WebsocketFailureReason,
+  /** @deprecated Use `WebsocketFailureReason`. */
+  RelayFailureReason,
+} from './webhooks/events.js'

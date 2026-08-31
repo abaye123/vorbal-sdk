@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { VoiceClient } from '../src/index.js'
+import {
+  AppResource,
+  MessagesResource,
+  PaymentsResource,
+  RecordingResource,
+  VoiceClient,
+} from '../src/index.js'
 
 /**
  * API coverage.
@@ -21,10 +27,19 @@ const snapshot = JSON.parse(
 
 const UUID = 'sess-1'
 const ROOM = 'room-1'
+const RECORDING = 'rec-1'
+const MESSAGE = 'msg-1'
+const OPERATION = 'op'
 
 /** Turns a concrete request path back into its templated form. */
 function toPattern(path: string): string {
-  return path.replace(`/${ROOM}`, '/{room_id}').replace(`/${UUID}`, '/{uuid}').replace(/\?.*$/, '')
+  return path
+    .replace(`/${ROOM}`, '/{room_id}')
+    .replace(`/${UUID}`, '/{uuid}')
+    .replace(`/${RECORDING}`, '/{recording_uuid}')
+    .replace(`/${MESSAGE}`, '/{message_uuid}')
+    .replace(`/media-streams/${OPERATION}/`, '/media-streams/{operation_uuid}/')
+    .replace(/\?.*$/, '')
 }
 
 async function exerciseEveryMethod(): Promise<Set<string>> {
@@ -35,21 +50,44 @@ async function exerciseEveryMethod(): Promise<Set<string>> {
     hit.add(`${init?.method ?? 'GET'} ${toPattern(url.pathname)}`)
     return new Response(
       JSON.stringify({
-        operation_uuid: 'op',
+        operation_uuid: OPERATION,
         status: 'in_progress',
         sessions: [],
         rooms: [],
         members: [],
+        messages: [],
+        recordings: [],
         has_more: false,
         room_id: ROOM,
         session_uuid: UUID,
+        recording_uuid: RECORDING,
+        message_uuid: MESSAGE,
         webhook_url: null,
+        // Push playback answers with the target for the raw-bytes leg, which is
+        // the only way the upload route is ever reached.
+        ingest: {
+          url: `https://gw.test/v1/media-streams/${OPERATION}/source`,
+          method: 'POST',
+          headers: { 'Content-Type': 'application/octet-stream' },
+          expires_at: '2026-08-31T00:00:00.000Z',
+        },
       }),
       { status: 200 },
     )
   }
 
   const voice = new VoiceClient({ appUuid: 'a', apiKey: 'b', baseUrl: 'https://gw.test', fetch: fakeFetch })
+  /*
+   * The resources added on 2026-08-27 and later are constructed here rather
+   * than read off the client, because `VoiceClient` is not this agent's file to
+   * change. They take the same transport, so the paths they request are the
+   * ones the client will request once it exposes them.
+   */
+  const messages = new MessagesResource(voice.transport)
+  const payments = new PaymentsResource(voice.transport)
+  const app = new AppResource(voice.transport)
+  const recording = new RecordingResource(voice.transport)
+
   const relayFormat = {
     fromSession: { encoding: 'pcm_s16le', sampleRate: 16000 },
     toSession: { encoding: 'pcm_s16le', sampleRate: 16000 },
@@ -58,6 +96,8 @@ async function exerciseEveryMethod(): Promise<Set<string>> {
   await voice.sessions.get(UUID)
   await voice.sessions.answer(UUID)
   await voice.sessions.hangup(UUID)
+  await voice.sessions.reject(UUID, 'busy')
+  await voice.sessions.cancel(UUID)
   await voice.sessions.dial({ to: '+1', from: '+2', ringTimeoutSec: 30, maxDurationSec: 60 })
   await voice.sessions.connectWebsocket({ url: 'wss://h:443/p', mediaFormat: relayFormat })
 
@@ -67,16 +107,41 @@ async function exerciseEveryMethod(): Promise<Set<string>> {
   await voice.playback.restart(UUID)
   await voice.playback.stop(UUID)
   await voice.playback.seekForward(UUID, 1000)
+  await voice.playback.pushAudio(UUID, new Uint8Array([0, 1]), {
+    mediaFormat: { encoding: 'pcm_s16le', sampleRate: 16000 },
+    credentials: { appUuid: 'a', apiKey: 'b' },
+    fetch: fakeFetch,
+  })
 
   await voice.dtmf.collect(UUID)
   await voice.dtmf.cancelCollect(UUID)
   await voice.dtmf.send(UUID, [{ type: 'key', digit: '1' }])
   await voice.dtmf.cancelSend(UUID)
 
-  await voice.recording.start(UUID)
-  await voice.recording.stop(UUID)
-  await voice.recording.mask(UUID)
-  await voice.recording.unmask(UUID)
+  const collect = { firstDigitTimeoutMs: 30_000, betweenDigitsTimeoutMs: 5000, terminators: ['#'] } as const
+  await payments.collectCard(UUID, { ...collect, terminators: ['#'] })
+  await payments.collectCvv(UUID, { ...collect, terminators: ['#'] })
+  await payments.charge(UUID, {
+    cardUuid: 'card_x',
+    cvvUuid: 'cvv_x',
+    expMonth: 1,
+    expYear: 2030,
+    amount: 100,
+    currency: 'ils',
+    provider: 'nedarim',
+    terminalNumber: '1234567',
+  })
+
+  await recording.start(UUID)
+  await recording.list(UUID)
+  await recording.get(UUID, RECORDING)
+  await recording.stop(UUID, RECORDING)
+  await recording.mask(UUID, RECORDING)
+  await recording.unmask(UUID, RECORDING)
+
+  await messages.send({ from: 'Example', to: '+972500000000', text: 'hi' })
+  await messages.list()
+  await messages.get(MESSAGE)
 
   await voice.rooms.list()
   await voice.rooms.create()
@@ -106,8 +171,8 @@ async function exerciseEveryMethod(): Promise<Set<string>> {
   await voice.relay.pause(UUID)
   await voice.relay.resume(UUID)
 
-  await voice.webhookConfig.get()
-  await voice.webhookConfig.set('https://x/hook')
+  await app.get()
+  await app.setWebhookUrl('https://x/hook')
 
   return hit
 }
@@ -121,7 +186,38 @@ async function exerciseEveryMethod(): Promise<Set<string>> {
 const INTENTIONALLY_UNWRAPPED: Record<string, string> = {
   'GET /health': 'Gateway health probe, not an application concern',
   'GET /livez': 'Kubernetes liveness probe, not an application concern',
+  'GET /.well-known/webhook-public-keys': 'Fetched by the webhook verifier, not by a resource method',
 }
+
+/**
+ * Routes this client calls that the published contract no longer describes.
+ *
+ * Normally this list must stay empty: a path the platform does not define means
+ * a typo or a route that moved. These seven are the documented exception.
+ *
+ * All seven sidecar-relay routes disappeared from the OpenAPI between
+ * 2026-08-23 and 2026-08-25 with no changelog entry, and the live API answers
+ * every one of them with `404 No route matches this path` - the same body a
+ * route that never existed returns, and unlike every other session subroute,
+ * which still answers `Session not found`. The prose documentation continues to
+ * describe them in full.
+ *
+ * They are listed here rather than deleted because the evidence points at a
+ * deployment regression, not a decision. When they come back this entry is
+ * removed and nothing else changes. If a changelog entry eventually confirms
+ * the removal, the methods go instead.
+ */
+const WITHDRAWN_FROM_THE_CONTRACT: Record<string, string> = Object.fromEntries(
+  [
+    'POST /v1/sessions/{uuid}/websocket-relay',
+    'DELETE /v1/sessions/{uuid}/websocket-relay',
+    'POST /v1/sessions/{uuid}/websocket-relay/flush',
+    'POST /v1/sessions/{uuid}/websocket-relay/mute',
+    'POST /v1/sessions/{uuid}/websocket-relay/unmute',
+    'POST /v1/sessions/{uuid}/websocket-relay/pause',
+    'POST /v1/sessions/{uuid}/websocket-relay/resume',
+  ].map((op) => [op, 'Undocumented removal on or before 2026-08-25; 404 on the live API']),
+)
 
 describe('API coverage', () => {
   it('reaches every endpoint in the contract that it claims to support', async () => {
@@ -135,9 +231,28 @@ describe('API coverage', () => {
 
   it('does not request paths that are absent from the contract', async () => {
     const reached = await exerciseEveryMethod()
-    const unknown = [...reached].filter((op) => !(op in snapshot.operations))
+    const unknown = [...reached]
+      .filter((op) => !(op in snapshot.operations))
+      .filter((op) => !(op in WITHDRAWN_FROM_THE_CONTRACT))
 
     // A path the platform does not define means a typo or a stale route.
     expect(unknown).toEqual([])
+  })
+
+  it('still calls every route that was withdrawn without notice', async () => {
+    const reached = await exerciseEveryMethod()
+    const abandoned = Object.keys(WITHDRAWN_FROM_THE_CONTRACT).filter((op) => !reached.has(op))
+
+    // The exception list must not outlive the methods it excuses: if a relay
+    // method is ever deleted, its entry has to go with it.
+    expect(abandoned).toEqual([])
+  })
+
+  it('notices when a withdrawn route comes back', async () => {
+    const returned = Object.keys(WITHDRAWN_FROM_THE_CONTRACT).filter((op) => op in snapshot.operations)
+
+    // Not a failure to fear: it means the platform restored the relay, and this
+    // test is the reminder to delete the exception list above.
+    expect(returned).toEqual([])
   })
 })

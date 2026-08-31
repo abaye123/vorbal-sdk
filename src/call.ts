@@ -13,7 +13,10 @@ import type {
   DtmfSequenceItem,
   PlaybackSource,
   RecordingOptions,
+  RecordingUuid,
+  RejectReason,
   RelayOptions,
+  SessionRecording,
   SessionUuid,
 } from './types.js'
 import type {
@@ -77,11 +80,30 @@ export interface GatherResult {
   event: DigitsCollectedEvent
 }
 
-/** A recording in progress, with the URLs the platform reported. */
+/**
+ * A recording in progress, with the URLs the platform reported.
+ *
+ * Since 2026-08-30 stop, mask and unmask are addressed to one recording rather
+ * than to the session, so every one of them needs a `recordingUuid`. This
+ * handle exists so that nobody has to carry it: it closes over both ids at the
+ * moment the recording starts, which is the only moment where they are
+ * guaranteed to belong together. A session can hold more than one recording, so
+ * a session-scoped `stop()` would now be ambiguous even if the platform still
+ * offered one.
+ *
+ * The id is still exposed, because a recording outlives the process that
+ * started it: store `recordingUuid` and you can stop it from anywhere through
+ * `voice.recording.stop(sessionUuid, recordingUuid)`.
+ */
 export interface RecordingHandle {
-  recordingUuid: string
-  /** The whole recording so far. Fetchable while recording continues. */
-  pullUrl: string
+  recordingUuid: RecordingUuid
+  /**
+   * The whole recording so far. Fetchable while recording continues.
+   *
+   * Called `pullUrl` until 2026-08-29, when the platform renamed the field to
+   * `media_url` with no compatibility alias.
+   */
+  mediaUrl: string
   /** A live tail that joins at the current position. */
   liveUrl: string | undefined
   expiresAt: string
@@ -123,6 +145,43 @@ export class Call {
         resolveOn: ['session.answered'],
         rejectOn: ['session.ended'],
         timeoutMs: options.timeoutMs ?? 45_000,
+      },
+    )
+  }
+
+  /**
+   * Refuses an inbound call without answering it, resolving on `session.ended`.
+   *
+   * Deliberately not folded into `hangup()` with an optional reason, because
+   * the two are different acts: answering and hanging up connects the call and
+   * bills the caller for it, while rejecting maps `reason` onto a SIP response
+   * so their carrier gives them a busy tone or an unobtainable number, and no
+   * call is ever connected. Only valid before answer.
+   */
+  async reject(reason: RejectReason, options: { timeoutMs?: number } = {}): Promise<SessionEndedEvent> {
+    const router = this.#router('reject')
+    return router.runCommand<SessionEndedEvent>(
+      (operationId) => this.#deps.sessions.reject(this.sessionUuid, reason, { operationId }),
+      {
+        sessionUuid: this.sessionUuid,
+        resolveOn: ['session.ended'],
+        timeoutMs: options.timeoutMs ?? 30_000,
+      },
+    )
+  }
+
+  /**
+   * Gives up on an outbound call that is still ringing, resolving on
+   * `session.ended`. The counterpart to {@link reject}.
+   */
+  async cancel(options: { timeoutMs?: number } = {}): Promise<SessionEndedEvent> {
+    const router = this.#router('cancel')
+    return router.runCommand<SessionEndedEvent>(
+      (operationId) => this.#deps.sessions.cancel(this.sessionUuid, { operationId }),
+      {
+        sessionUuid: this.sessionUuid,
+        resolveOn: ['session.ended'],
+        timeoutMs: options.timeoutMs ?? 30_000,
       },
     )
   }
@@ -248,23 +307,33 @@ export class Call {
 
     const sessionUuid = this.sessionUuid
     const deps = this.#deps
+    // The event is the source of the id rather than the start acknowledgement,
+    // because it is the one that has already been correlated to this command.
+    // `pullUrl` is the pre-2026-08-29 spelling and is only ever present on a
+    // delivery that predates the rename.
+    const recordingUuid = available.recordingUuid
     return {
-      recordingUuid: available.recordingUuid,
-      pullUrl: available.pullUrl,
+      recordingUuid,
+      mediaUrl: available.mediaUrl ?? available.pullUrl!,
       liveUrl: available.liveUrl,
       expiresAt: available.expiresAt,
       stop: () =>
         router.runCommand<RecordingEndedEvent>(
-          (operationId) => deps.recording.stop(sessionUuid, { operationId }),
+          (operationId) => deps.recording.stop(sessionUuid, recordingUuid, { operationId }),
           { sessionUuid, resolveOn: ['recording.ended'], rejectOn: ['recording.failed'], timeoutMs: 30_000 },
         ),
       mask: async () => {
-        await deps.recording.mask(sessionUuid)
+        await deps.recording.mask(sessionUuid, recordingUuid)
       },
       unmask: async () => {
-        await deps.recording.unmask(sessionUuid)
+        await deps.recording.unmask(sessionUuid, recordingUuid)
       },
     }
+  }
+
+  /** Every recording this call has, in progress or finished. */
+  recordings(): Promise<SessionRecording[]> {
+    return this.#deps.recording.list(this.sessionUuid)
   }
 
   /**
@@ -273,6 +342,10 @@ export class Call {
    * While one is attached you cannot play a file into this session. To do both,
    * put the call and a standalone WebSocket session in a room and use room
    * playback.
+   *
+   * The underlying route was withdrawn from the deployment without notice and
+   * throws {@link VoiceRouteNotFoundError} as of 2026-08-25. See
+   * {@link RelayResource}.
    */
   async attachRelay(options: RelayOptions): Promise<string> {
     const ack = await this.#deps.relay.create(this.sessionUuid, options)

@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto'
-import { errorFromResponse, VoiceConnectionError, VoiceError, VoiceRateLimitError } from './errors.js'
+import {
+  errorFromResponse,
+  retryAfterSeconds,
+  VoiceConnectionError,
+  VoiceError,
+  VoiceRateLimitError,
+} from './errors.js'
 import type { OperationId } from './types.js'
 
 export interface TransportOptions {
@@ -11,11 +17,11 @@ export interface TransportOptions {
   timeoutMs?: number
   /**
    * How many times to retry a retryable failure. Defaults to 2.
-   * A 429 waits for the platform's `retry_after`; other retryable failures
-   * back off exponentially.
+   * A failure that carries `Retry-After` waits exactly that long; the rest back
+   * off exponentially.
    */
   maxRetries?: number
-  /** Cap on how long a single `retry_after` will be honoured. Defaults to 30s. */
+  /** Cap on how long a single `Retry-After` will be honoured. Defaults to 30s. */
   maxRetryDelayMs?: number
   /** Swap in for tests or a proxy. Defaults to global `fetch`. */
   fetch?: typeof fetch
@@ -48,6 +54,15 @@ export interface RequestOptions {
    * sending it there now fails with 400. Responses and webhooks still *report*
    * it as `operation_uuid`.
    *
+   * Must be a **lowercase RFC-4122 v4 UUID**. Uppercase, a v1 UUID and anything
+   * that is not a UUID are all rejected with
+   * `400 Operation-Id must be a lowercase RFC-4122 v4 UUID`, verified against
+   * the live API on 2026-08-25. The default generated here satisfies that.
+   *
+   * If you want your own trace id on the request, use `idempotencyKey`, which
+   * accepts `[A-Za-z0-9._-]` up to 128 characters. The two headers are
+   * deliberately different shapes.
+   *
    * Pass `null` to let the platform mint one.
    */
   operationId?: OperationId | null
@@ -72,7 +87,7 @@ const DEFAULT_BASE_URL = 'https://api.telekesher.dev'
  *  - auth header
  *  - `Operation-Id` and `Idempotency-Key`
  *  - one serialisation of the body, reused across retries
- *  - 429 handling that honours `retry_after`
+ *  - 429 and 529 handling that honours the `Retry-After` header
  *  - mapping failures onto typed errors
  */
 export class Transport {
@@ -180,16 +195,22 @@ export class Transport {
         path,
         status: response.status,
         body: payload,
+        // Since 2026-08-28 the wait the platform asks for lives in the
+        // `Retry-After` header rather than in the body, so the error cannot
+        // work it out without the headers.
+        headers: response.headers,
         traceparent,
         operationId,
       })
 
       if (error.retryable && attempt <= maxRetries) {
         lastError = error
-        const wait =
-          error instanceof VoiceRateLimitError
-            ? Math.min(error.retryAfter * 1000, this.#maxRetryDelayMs)
-            : backoffMs(attempt)
+        // A rate limit always waits, defaulting to a second when the platform
+        // named no figure. Other retryable failures - 529 in particular, which
+        // carries `Retry-After` too - honour a stated wait and otherwise back
+        // off on their own schedule.
+        const asked = error instanceof VoiceRateLimitError ? error.retryAfter : retryAfterSeconds(error)
+        const wait = asked === null ? backoffMs(attempt) : Math.min(asked * 1000, this.#maxRetryDelayMs)
         await sleep(wait)
         continue
       }
@@ -230,7 +251,9 @@ async function readJson(response: Response): Promise<Record<string, unknown> | n
   try {
     return JSON.parse(text) as Record<string, unknown>
   } catch {
-    return { error: text.slice(0, 500) }
+    // `message` is the field the error layer reads first, so the markup lands
+    // where it can be recognised and replaced with something readable.
+    return { message: text.slice(0, 500) }
   }
 }
 

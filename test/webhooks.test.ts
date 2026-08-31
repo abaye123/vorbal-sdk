@@ -161,27 +161,34 @@ describe('handler', () => {
     expect(result.headers?.['Retry-After']).toBe('30')
   })
 
-  it('maps the old websocket.* names onto websocket_relay.*', async () => {
-    const seen = vi.fn()
-    router.onAny(seen)
+  // The name went websocket.* -> websocket_relay.* on 2026-08-19 and back again
+  // on 08-24. The current spelling is the one without the infix, and an event
+  // sent under the retired spelling still has to arrive typed rather than as an
+  // unknown event, because a delivery can be in flight across a rename.
+  it('reports the current websocket.* name whichever spelling arrives', async () => {
+    for (const sent of ['websocket.failed', 'websocket_relay.failed']) {
+      const seen = vi.fn()
+      const localRouter = new EventRouter()
+      localRouter.onAny(seen)
 
-    const handler = new WebhookHandler({ appUuid: APP_UUID, router, fetch: keyServer() })
-    await handler.handle(
-      makeDelivery({
-        aud: APP_UUID,
+      const handler = new WebhookHandler({ appUuid: APP_UUID, router: localRouter, fetch: keyServer() })
+      await handler.handle(
+        makeDelivery({
+          aud: APP_UUID,
+          event: sent,
+          session_uuid: 'sess-1',
+          error: 'connection_failed',
+          http_status: 0,
+          timestamp: '2026-08-20T10:00:00.000Z',
+        }),
+      )
+
+      expect(seen.mock.calls[0]![0]).toMatchObject({
         event: 'websocket.failed',
-        session_uuid: 'sess-1',
+        httpStatus: 0,
         error: 'connection_failed',
-        http_status: 0,
-        timestamp: '2026-08-20T10:00:00.000Z',
-      }),
-    )
-
-    expect(seen.mock.calls[0]![0]).toMatchObject({
-      event: 'websocket_relay.failed',
-      httpStatus: 0,
-      error: 'connection_failed',
-    })
+      })
+    }
   })
 
   it('passes an unmodelled event through instead of dropping it', async () => {

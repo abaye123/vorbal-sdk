@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { VoiceClient } from '../src/index.js'
+import {
+  AppResource,
+  DEPRECATED_EVENT_ALIASES,
+  KNOWN_EVENT_NAMES,
+  MessagesResource,
+  PaymentsResource,
+  PLATFORM_EVENT_NAMES,
+  PUSH_SAMPLE_RATES,
+  RECORDING_DEFAULTS,
+  RELAY_SAMPLE_RATES,
+  VoiceClient,
+  VoiceNotFoundError,
+  VoiceRouteNotFoundError,
+} from '../src/index.js'
 
 /**
  * Wire-level contract tests.
@@ -141,63 +154,52 @@ describe('local guards', () => {
     expect(calls[0]!.body).toEqual({ seek_ms: -10_000 })
   })
 
-  it('rejects a relay URL that is not in canonical form', async () => {
+  it('rejects a relay URL the gateway would refuse', async () => {
     const { client } = clientThatCaptures()
     const mediaFormat = {
       fromSession: { encoding: 'pcm_s16le', sampleRate: 16000 },
       toSession: { encoding: 'pcm_s16le', sampleRate: 16000 },
     } as const
-
-    await expect(client.relay.create('sess-1', { url: 'wss://host/path', mediaFormat })).rejects.toThrow(
-      /port explicitly/,
-    )
 
     await expect(
       client.relay.create('sess-1', { url: 'wss://host:443/path?a=b', mediaFormat }),
     ).rejects.toThrow(/query string/)
 
-    // The canonical form must be accepted. URL normalisation strips the default
-    // port, so a naive parsed-port check would reject this and break everything.
-    await expect(
-      client.relay.create('sess-1', { url: 'wss://host:443/ws/bot', mediaFormat }),
-    ).resolves.toBeDefined()
-  })
-
-  it('accepts plaintext ws:// on its own default port', async () => {
-    const { client } = clientThatCaptures()
-    const mediaFormat = {
-      fromSession: { encoding: 'pcm_s16le', sampleRate: 16000 },
-      toSession: { encoding: 'pcm_s16le', sampleRate: 16000 },
-    } as const
-
-    // Added 2026-08-21. The default port that must be stated explicitly is 80
-    // here, not 443, so the check cannot be hard-coded to one scheme.
-    await expect(
-      client.relay.create('sess-1', { url: 'ws://host:80/ws/bot', mediaFormat }),
-    ).resolves.toBeDefined()
-
-    await expect(client.relay.create('sess-1', { url: 'ws://host:443/ws/bot', mediaFormat })).rejects.toThrow(
-      /ws:\/\/host:80/,
-    )
-
-    await expect(client.relay.create('sess-1', { url: 'http://host:80/ws', mediaFormat })).rejects.toThrow(
+    await expect(client.relay.create('sess-1', { url: 'http://host/ws', mediaFormat })).rejects.toThrow(
       /wss:\/\/ or ws:\/\//,
     )
-  })
 
-  it('requires a path, which the platform documents as non-empty', async () => {
-    const { client } = clientThatCaptures()
-    const mediaFormat = {
-      fromSession: { encoding: 'pcm_s16le', sampleRate: 16000 },
-      toSession: { encoding: 'pcm_s16le', sampleRate: 16000 },
-    } as const
-
+    // The platform documents a non-empty path, and every example carries one.
     await expect(client.relay.create('sess-1', { url: 'wss://host:443', mediaFormat })).rejects.toThrow(
       /must include a path/,
     )
     await expect(client.relay.create('sess-1', { url: 'wss://host:443/', mediaFormat })).rejects.toThrow(
       /must include a path/,
     )
+  })
+
+  it('accepts any port and either scheme, because the platform now does', async () => {
+    const { client } = clientThatCaptures()
+    const mediaFormat = {
+      fromSession: { encoding: 'pcm_s16le', sampleRate: 16000 },
+      toSession: { encoding: 'pcm_s16le', sampleRate: 16000 },
+    } as const
+
+    /*
+     * Until 2026-08-23 only the scheme's default port was allowed and it had to
+     * be written out explicitly. Ports 1 to 65535 are accepted now, and
+     * plaintext ws:// arrived on 2026-08-21. A validator still enforcing the old
+     * rule would reject working URLs, which is worse than not checking at all.
+     */
+    for (const url of [
+      'wss://host:443/ws/bot',
+      'ws://host:80/ws/bot',
+      'wss://host:8443/ws/bot',
+      'ws://host:3000/ws/bot',
+      'wss://host/ws/bot',
+    ]) {
+      await expect(client.relay.create('sess-1', { url, mediaFormat })).resolves.toBeDefined()
+    }
   })
 
   it('rejects an offset combined with a playlist', async () => {
@@ -276,5 +278,713 @@ describe('error mapping', () => {
     })
 
     await expect(client.sessions.list()).rejects.toThrow(/Platform unavailable \(HTTP 503\)/)
+  })
+})
+
+describe('explicit request fields', () => {
+  /*
+   * The platform announced on 2026-08-23 that it will stop supplying defaults
+   * for non-boolean request fields, and that an omitted one becomes a 400. It
+   * is not enforced yet, verified against the live API the same day. Sending
+   * the values it currently applies changes nothing today and means nothing
+   * breaks the day it lands.
+   */
+
+  it('sends every collection parameter, even when the caller omitted it', async () => {
+    const { client, calls } = clientThatCaptures()
+    await client.dtmf.collect('sess-1')
+
+    expect(calls[0]!.body).toMatchObject({
+      min_digits: 1,
+      max_digits: 10,
+      first_digit_timeout_ms: 5000,
+      between_digits_timeout_ms: 2000,
+      terminators: ['#'],
+    })
+  })
+
+  it('never overwrites a value the caller chose', async () => {
+    const { client, calls } = clientThatCaptures()
+    await client.dtmf.collect('sess-1', {
+      minDigits: 4,
+      maxDigits: 4,
+      firstDigitTimeoutMs: 8000,
+      betweenDigitsTimeoutMs: 1000,
+      terminators: ['*'],
+    })
+
+    expect(calls[0]!.body).toMatchObject({
+      min_digits: 4,
+      max_digits: 4,
+      first_digit_timeout_ms: 8000,
+      between_digits_timeout_ms: 1000,
+      terminators: ['*'],
+    })
+  })
+
+  it('keeps an explicit empty terminator list, which disables terminators', async () => {
+    const { client, calls } = clientThatCaptures()
+    await client.dtmf.collect('sess-1', { terminators: [] })
+
+    // `?? ['#']` would silently re-enable `#` here, turning a deliberate choice
+    // into its opposite. Only an absent value may be filled in.
+    expect(calls[0]!.body).toMatchObject({ terminators: [] })
+  })
+
+  it('sends a press duration for every key', async () => {
+    const { client, calls } = clientThatCaptures()
+    await client.dtmf.send('sess-1', [
+      { type: 'key', digit: '1' },
+      { type: 'key', digit: '2', durationMs: 400 },
+      { type: 'wait', durationMs: 100 },
+    ])
+
+    expect(calls[0]!.body).toMatchObject({
+      sequence: [
+        { type: 'key', digit: '1', duration_ms: 250 },
+        { type: 'key', digit: '2', duration_ms: 400 },
+        { type: 'wait', duration_ms: 100 },
+      ],
+    })
+  })
+
+  it('always names the playback type for a room', async () => {
+    const { client, calls } = clientThatCaptures()
+    await client.rooms.playbackPlay('room-1', { type: 'files', urls: ['https://x/a.wav'] })
+
+    // Omitting `type` becomes a 400 once the change lands.
+    expect(calls[0]!.body).toMatchObject({ type: 'files', urls: ['https://x/a.wav'] })
+  })
+})
+
+describe('relay media format', () => {
+  it('sends mulaw with an integer sample rate, not the string the spec declares', async () => {
+    const { client, calls } = clientThatCaptures()
+    await client.sessions.connectWebsocket({
+      url: 'wss://relay.test/ws/bot',
+      mediaFormat: {
+        fromSession: { encoding: 'mulaw', sampleRate: 8000 },
+        toSession: { encoding: 'mulaw', sampleRate: 8000 },
+      },
+    })
+
+    // The published OpenAPI types this as the string "8000". The gateway
+    // rejects the string with 400 and accepts the integer, verified 2026-08-25.
+    const body = calls[0]!.body as { websocket: { media_format: Record<string, { sample_rate: unknown }> } }
+    expect(body.websocket.media_format.from_session!.sample_rate).toBe(8000)
+    expect(body.websocket.media_format.to_session!.sample_rate).toBe(8000)
+    expect(calls[0]!.rawBody).toContain('"sample_rate":8000')
+    expect(calls[0]!.rawBody).not.toContain('"sample_rate":"8000"')
+  })
+
+  it('carries a high pcm_s16le rate through untouched', async () => {
+    const { client, calls } = clientThatCaptures()
+    await client.sessions.connectWebsocket({
+      url: 'wss://relay.test/ws/bot',
+      mediaFormat: {
+        fromSession: { encoding: 'pcm_s16le', sampleRate: 48000 },
+        toSession: { encoding: 'pcm_s16le', sampleRate: 192000 },
+      },
+    })
+
+    // The accepted range narrowed to 8000/16000/24000 for a few days and then
+    // widened again. Both ends verified against the live API on 2026-08-25.
+    const body = calls[0]!.body as { websocket: { media_format: Record<string, { sample_rate: unknown }> } }
+    expect(body.websocket.media_format.from_session!.sample_rate).toBe(48000)
+    expect(body.websocket.media_format.to_session!.sample_rate).toBe(192000)
+  })
+
+  it('offers every sample rate the gateway accepts and nothing else', () => {
+    expect(RELAY_SAMPLE_RATES[0]).toBe(8000)
+    expect(RELAY_SAMPLE_RATES.at(-1)).toBe(192000)
+    expect(RELAY_SAMPLE_RATES).toHaveLength(24)
+    expect(RELAY_SAMPLE_RATES.every((rate) => rate % 8000 === 0)).toBe(true)
+  })
+})
+
+describe('push playback', () => {
+  /*
+   * `stream` was split into `push` and `stream` on 2026-08-30. Everything in
+   * here was verified against the live API on 2026-08-31, and two of the
+   * assertions contradict the published OpenAPI outright.
+   */
+  const pushResponse = {
+    operation_uuid: 'op-1',
+    status: 'in_progress',
+    ingest: {
+      url: 'https://gateway.test/v1/media-streams/op-1/source',
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      expires_at: '2026-08-31T12:00:00.000Z',
+    },
+  }
+
+  it('names the source push, not stream carrying a media format', async () => {
+    const { client, calls } = clientThatCaptures(pushResponse)
+    await client.playback.push('sess-1', { encoding: 'pcm_s16le', sampleRate: 16000 })
+
+    // The platform's own playback page still documents the superseded shape,
+    // `{type: 'stream', media_format: {...}}`, which is now a 400.
+    expect(calls[0]!.body).toEqual({
+      type: 'push',
+      media_format: { encoding: 'pcm_s16le', sample_rate: 16000 },
+    })
+  })
+
+  it('sends the sample rate as an integer, not the string the spec declares', async () => {
+    const { client, calls } = clientThatCaptures(pushResponse)
+    await client.playback.push('sess-1', { encoding: 'mulaw', sampleRate: 8000 })
+
+    // The spec types this as the string enum "8000"|"16000"|"24000"|"48000".
+    // The live gateway answers 400 The request body is invalid to the string.
+    expect(calls[0]!.rawBody).toContain('"sample_rate":8000')
+    expect(calls[0]!.rawBody).not.toContain('"sample_rate":"8000"')
+  })
+
+  it('offers only the four rates push accepts, which are not the relay rates', () => {
+    // 96000 is a perfectly good relay rate and is rejected by push.
+    expect([...PUSH_SAMPLE_RATES]).toEqual([8000, 16000, 24000, 48000])
+    expect(RELAY_SAMPLE_RATES).toContain(96000)
+    expect(PUSH_SAMPLE_RATES as readonly number[]).not.toContain(96000)
+  })
+
+  it('hands back the ingest target rather than swallowing it', async () => {
+    const { client } = clientThatCaptures(pushResponse)
+    const ack = await client.playback.push('sess-1', { encoding: 'pcm_s16le', sampleRate: 8000 })
+
+    expect(ack.ingest).toEqual({
+      url: 'https://gateway.test/v1/media-streams/op-1/source',
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      expiresAt: '2026-08-31T12:00:00.000Z',
+    })
+  })
+
+  it('fails loudly if a push is admitted with nowhere to send the audio', async () => {
+    const { client } = clientThatCaptures({ operation_uuid: 'op-1', status: 'in_progress' })
+
+    // Silently resolving would leave a playback running that can never receive
+    // a byte, and the only symptom would be a caller hearing nothing.
+    await expect(client.playback.push('sess-1', { encoding: 'pcm_s16le', sampleRate: 8000 })).rejects.toThrow(
+      /without an ingest target/,
+    )
+  })
+
+  it('uploads raw bytes to the ingest target with the app credentials', async () => {
+    const uploads: { url: string; method: string; headers: Record<string, string>; body: unknown }[] = []
+    const uploadFetch: typeof fetch = async (input, init) => {
+      uploads.push({
+        url: String(input),
+        method: init?.method ?? 'GET',
+        headers: { ...((init?.headers ?? {}) as Record<string, string>) },
+        body: init?.body,
+      })
+      return new Response(null, { status: 204 })
+    }
+
+    const { client } = clientThatCaptures(pushResponse)
+    await client.playback.pushAudio('sess-1', new Uint8Array([1, 2, 3]), {
+      mediaFormat: { encoding: 'pcm_s16le', sampleRate: 16000 },
+      credentials: { appUuid: 'app_test', apiKey: 'sk_test' },
+      fetch: uploadFetch,
+    })
+
+    // The ingest target is scoped to the operation, not signed in place of the
+    // credentials, so the ordinary auth header goes on it as well.
+    expect(uploads).toHaveLength(1)
+    expect(uploads[0]!.url).toBe('https://gateway.test/v1/media-streams/op-1/source')
+    expect(uploads[0]!.method).toBe('POST')
+    expect(uploads[0]!.headers['Content-Type']).toBe('application/octet-stream')
+    expect(uploads[0]!.headers['Authorization']).toBe('Bearer app_test:sk_test')
+    expect(uploads[0]!.body).toBeInstanceOf(Uint8Array)
+  })
+
+  it('streams chunks without buffering them into one body', async () => {
+    let body: unknown
+    const uploadFetch: typeof fetch = async (_input, init) => {
+      body = init?.body
+      return new Response(null, { status: 204 })
+    }
+
+    async function* chunks() {
+      yield new Uint8Array([1])
+      yield new Uint8Array([2])
+    }
+
+    const { client } = clientThatCaptures(pushResponse)
+    await client.playback.pushAudio('sess-1', chunks(), {
+      mediaFormat: { encoding: 'pcm_s16le', sampleRate: 16000 },
+      credentials: { appUuid: 'app_test', apiKey: 'sk_test' },
+      fetch: uploadFetch,
+    })
+
+    // A generator that produces audio as it goes must not be collected first:
+    // that would delay the first byte until the last one exists.
+    expect(body).toBeInstanceOf(ReadableStream)
+  })
+})
+
+describe('silence takes no arguments', () => {
+  it('sends a bare silence source', async () => {
+    const { client, calls } = clientThatCaptures()
+    await client.playback.play('sess-1', { type: 'silence' })
+
+    // Adding `duration_ms` is a 400: silence runs until something replaces it.
+    expect(calls[0]!.body).toEqual({ type: 'silence' })
+  })
+})
+
+describe('standalone websocket body shape', () => {
+  it('nests a media format per direction, which the flat form no longer is', async () => {
+    const { client, calls } = clientThatCaptures()
+    await client.sessions.connectWebsocket({
+      url: 'wss://relay.test/ws/bot',
+      mediaFormat: {
+        fromSession: { encoding: 'pcm_s16le', sampleRate: 16000 },
+        toSession: { encoding: 'mulaw', sampleRate: 8000 },
+      },
+    })
+
+    /*
+     * The old flat `websocket.media_format: {encoding, sample_rate}` is
+     * rejected with `400 The "websocket.media_format.encoding" field is not
+     * allowed`. That change never reached the changelog and was found by
+     * probing on 2026-08-31. A mixed pair like this one is accepted: 201.
+     */
+    expect(calls[0]!.body).toMatchObject({
+      type: 'websocket',
+      websocket: {
+        url: 'wss://relay.test/ws/bot',
+        media_format: {
+          from_session: { encoding: 'pcm_s16le', sample_rate: 16000 },
+          to_session: { encoding: 'mulaw', sample_rate: 8000 },
+        },
+      },
+    })
+    expect(calls[0]!.rawBody).not.toContain('"sample_rate":"8000"')
+  })
+
+  it('passes connection headers through for authenticating to your own server', async () => {
+    const { client, calls } = clientThatCaptures()
+    await client.sessions.connectWebsocket({
+      url: 'wss://relay.test/ws/bot',
+      mediaFormat: {
+        fromSession: { encoding: 'pcm_s16le', sampleRate: 16000 },
+        toSession: { encoding: 'pcm_s16le', sampleRate: 16000 },
+      },
+      connectionHeaders: { Authorization: 'Bearer mine' },
+      startMuted: true,
+    })
+
+    expect(calls[0]!.body).toMatchObject({
+      websocket: { connection_headers: { Authorization: 'Bearer mine' }, start_muted: true },
+    })
+  })
+})
+
+describe('session listing hides the ids that do not work', () => {
+  it('collapses the duplicate row the platform emits for websocket sessions', async () => {
+    const bare = '0d6100a7-7c7e-4a4a-8a38-e488f1f723af'
+    const { client } = clientThatCaptures({
+      sessions: [
+        { session_uuid: bare, state: 'connecting', type: 'websocket', created_at: 't' },
+        { session_uuid: `U87oB-${bare}`, state: 'answered', type: 'websocket', created_at: 't' },
+        { session_uuid: 'lonely-uuid-with-no-pair', state: 'answered', type: 'phone_in', created_at: 't' },
+      ],
+      has_more: false,
+    })
+    const { sessions, unaddressable } = await client.sessions.list()
+
+    /*
+     * Observed 2026-08-31: five standalone sessions came back as ten rows.
+     * Only the prefixed id is addressable - the bare one 404s on GET and on
+     * DELETE - so leaving both in would make "list then act on each" fail on
+     * every second entry and would double any count of live calls.
+     */
+    expect(sessions.map((s) => s.sessionUuid)).toEqual([`U87oB-${bare}`, 'lonely-uuid-with-no-pair'])
+    expect(sessions[0]!.state).toBe('answered')
+    expect(unaddressable.map((s) => s.sessionUuid)).toEqual([bare])
+  })
+
+  it('keeps a bare id that has no prefixed partner', async () => {
+    const { client } = clientThatCaptures({
+      sessions: [
+        { session_uuid: '11111111-2222-4333-8444-555555555555', state: 'answered', created_at: 't' },
+      ],
+      has_more: false,
+    })
+    const { sessions, unaddressable } = await client.sessions.list()
+
+    // Dropping it would erase the only record of that session there is.
+    expect(sessions).toHaveLength(1)
+    expect(unaddressable).toEqual([])
+  })
+})
+
+describe('recordings are addressable resources', () => {
+  it('creates one at the collection path and returns its id', async () => {
+    const { client, calls } = clientThatCaptures({
+      operation_uuid: 'op-1',
+      recording_uuid: 'rec_1',
+      status: 'in_progress',
+    })
+    const ack = await client.recording.start('sess-1')
+
+    expect(calls[0]!.method).toBe('POST')
+    expect(calls[0]!.url).toBe('https://gateway.test/v1/sessions/sess-1/recordings')
+    expect(ack.recordingUuid).toBe('rec_1')
+  })
+
+  it('always sends channels and direction, which became required', async () => {
+    const { client, calls } = clientThatCaptures()
+    await client.recording.start('sess-1')
+
+    // Omitting `channels` answers `400 The "channels" field is required`. The
+    // values sent are what the endpoint produced before the fields existed.
+    expect(calls[0]!.body).toMatchObject({ channels: 'mono', direction: 'both' })
+    expect(RECORDING_DEFAULTS).toEqual({ channels: 'mono', direction: 'both' })
+  })
+
+  it('never overwrites a channel layout the caller chose', async () => {
+    const { client, calls } = clientThatCaptures()
+    await client.recording.start('sess-1', {
+      channels: 'stereo',
+      direction: 'session_in',
+      includeGaps: true,
+      startOnlyAfterAnswer: true,
+    })
+
+    expect(calls[0]!.body).toMatchObject({
+      channels: 'stereo',
+      direction: 'session_in',
+      include_gaps: true,
+      start_only_after_answer: true,
+    })
+  })
+
+  it('addresses stop, mask and unmask to the recording, not the session', async () => {
+    const { client, calls } = clientThatCaptures()
+    await client.recording.stop('sess-1', 'rec_1')
+    await client.recording.mask('sess-1', 'rec_1')
+    await client.recording.unmask('sess-1', 'rec_1')
+
+    // The session-scoped paths were removed on 2026-08-30 and answer 404.
+    expect(calls.map((c) => new URL(c.url).pathname)).toEqual([
+      '/v1/sessions/sess-1/recordings/rec_1/stop',
+      '/v1/sessions/sess-1/recordings/rec_1/mask',
+      '/v1/sessions/sess-1/recordings/rec_1/unmask',
+    ])
+    expect(calls.every((c) => !c.url.includes('/recording/'))).toBe(true)
+  })
+
+  it('unwraps a single recording however the gateway wraps it', async () => {
+    const one = {
+      recording_uuid: 'rec_1',
+      status: 'completed',
+      channels: 'mono',
+      direction: 'both',
+      include_gaps: false,
+      created_at: 't',
+    }
+    // The published schema for the item route is the list envelope, which is a
+    // copy-paste rather than a description of the response.
+    const wrapped = clientThatCaptures({ recordings: [one] })
+    await expect(wrapped.client.recording.get('sess-1', 'rec_1')).resolves.toMatchObject({
+      recordingUuid: 'rec_1',
+    })
+
+    const bare = clientThatCaptures(one)
+    await expect(bare.client.recording.get('sess-1', 'rec_1')).resolves.toMatchObject({
+      recordingUuid: 'rec_1',
+    })
+  })
+})
+
+describe('refusing a call before it is answered', () => {
+  it('sends the reason, which becomes what the caller hears', async () => {
+    const { client, calls } = clientThatCaptures()
+    await client.sessions.reject('sess-1', 'busy')
+
+    expect(new URL(calls[0]!.url).pathname).toBe('/v1/sessions/sess-1/reject')
+    expect(calls[0]!.body).toEqual({ reason: 'busy' })
+  })
+
+  it('cancels an outbound dial with no body at all', async () => {
+    const { client, calls } = clientThatCaptures()
+    await client.sessions.cancel('sess-1')
+
+    expect(new URL(calls[0]!.url).pathname).toBe('/v1/sessions/sess-1/cancel')
+    expect(calls[0]!.rawBody).toBeUndefined()
+  })
+})
+
+describe('room member volume', () => {
+  it('refuses a volume above 9, whatever the published spec says', async () => {
+    const { client } = clientThatCaptures()
+
+    // The OpenAPI advertises 0 to 200 on this route. The gateway answers
+    // `400 The "volume" field must be at most 9`, verified 2026-08-31.
+    expect(() => client.rooms.setMemberVolume('sess-1', 150 as never)).toThrow(/between 1 and 9/)
+    expect(() => client.rooms.setMemberVolume('sess-1', 0 as never)).toThrow(/between 1 and 9/)
+  })
+
+  it('names the rename when an untyped caller passes the old direction', async () => {
+    const { client } = clientThatCaptures()
+
+    // A plain 400 here would not mention that `out` used to be correct.
+    expect(() => client.rooms.setMemberVolume('sess-1', 5, 'out' as never)).toThrow(/from_member/)
+    expect(() => client.rooms.setMemberVolume('sess-1', 5, 'in' as never)).toThrow(/renamed/)
+  })
+
+  it('sends the member-relative direction names', async () => {
+    const { client, calls } = clientThatCaptures()
+    await client.rooms.setMemberVolume('sess-1', 9, 'to_member')
+
+    expect(calls[0]!.body).toEqual({ volume: 9, direction: 'to_member' })
+  })
+
+  it('leaves room playback volume on its own 0-to-200 scale', async () => {
+    const { client, calls } = clientThatCaptures()
+    await client.rooms.setPlaybackVolume('room-1', 150)
+
+    // A different route, and this one really does take 150.
+    expect(calls[0]!.body).toEqual({ volume: 150 })
+  })
+})
+
+describe('app configuration', () => {
+  it('reads the whole document from the route that replaced the webhook one', async () => {
+    const { client, calls } = clientThatCaptures({
+      app_uuid: 'app_1',
+      webhook_url: 'https://x/hook',
+      blocked_webhook_events: ['playback.failed'],
+      inbound_phone_numbers: ['+972500000000'],
+      outbound_caller_ids: ['+972500000001'],
+      sms_identities: [],
+      limits: { max_rooms: 10, max_members_per_room: null },
+    })
+    const app = new AppResource(client.transport)
+    const config = await app.get()
+
+    expect(new URL(calls[0]!.url).pathname).toBe('/api/v1/app')
+    expect(config).toEqual({
+      appUuid: 'app_1',
+      webhookUrl: 'https://x/hook',
+      blockedWebhookEvents: ['playback.failed'],
+      inboundPhoneNumbers: ['+972500000000'],
+      outboundCallerIds: ['+972500000001'],
+      smsIdentities: [],
+      limits: { maxRooms: 10, maxMembersPerRoom: null },
+    })
+  })
+
+  it('patches rather than replaces, since the field is no longer required', async () => {
+    const { client, calls } = clientThatCaptures({})
+    const app = new AppResource(client.transport)
+    await app.setWebhookUrl(null)
+
+    // `PUT /api/v1/app/webhook` is gone; this route is a PATCH and an omitted
+    // field is left alone, so clearing has to be an explicit null.
+    expect(calls[0]!.method).toBe('PATCH')
+    expect(new URL(calls[0]!.url).pathname).toBe('/api/v1/app')
+    expect(calls[0]!.body).toEqual({ webhook_url: null })
+  })
+})
+
+describe('SMS', () => {
+  it('wraps the text in the content envelope the endpoint expects', async () => {
+    const { client, calls } = clientThatCaptures({
+      message_uuid: 'msg_1',
+      channel: 'sms',
+      direction: 'outbound',
+      sending_status: 'queued',
+      delivery_status: 'pending',
+      created_at: 't',
+    })
+    const messages = new MessagesResource(client.transport)
+    const sent = await messages.send({ from: 'Example', to: '+972500000000', text: 'hi' })
+
+    expect(calls[0]!.body).toEqual({
+      channel: 'sms',
+      from: 'Example',
+      to: '+972500000000',
+      content: { type: 'text', text: 'hi' },
+    })
+    expect(sent.messageUuid).toBe('msg_1')
+  })
+
+  it('always carries an idempotency key, which this endpoint requires', async () => {
+    const { client, calls } = clientThatCaptures({ message_uuid: 'msg_1' })
+    const messages = new MessagesResource(client.transport)
+    await messages.send({ from: 'Example', to: '+972500000000', text: 'hi' })
+
+    // Omitting it answers `400 Idempotency-Key contains invalid characters or
+    // exceeds maximum length`, which describes a header that was never sent.
+    expect(calls[0]!.headers['Idempotency-Key']).toBeTruthy()
+  })
+})
+
+describe('card payments', () => {
+  it('never retries a charge, because the first attempt may already have taken the money', async () => {
+    let attempts = 0
+    const fakeFetch: typeof fetch = async () => {
+      attempts += 1
+      return new Response(JSON.stringify({ code: 'rate_limited', retry_after: 0 }), { status: 429 })
+    }
+    const client = new VoiceClient({
+      appUuid: 'a',
+      apiKey: 'b',
+      baseUrl: 'https://gateway.test',
+      fetch: fakeFetch,
+      maxRetries: 5,
+    })
+    const payments = new PaymentsResource(client.transport)
+
+    await expect(
+      payments.charge('sess-1', {
+        cardUuid: 'card_1',
+        cvvUuid: 'cvv_1',
+        expMonth: 1,
+        expYear: 2030,
+        amount: 100,
+        currency: 'ils',
+        provider: 'nedarim',
+        terminalNumber: '1234567',
+      }),
+    ).rejects.toMatchObject({ name: 'VoiceRateLimitError' })
+
+    /*
+     * A charge's first provider attempt atomically consumes the card and cvv
+     * references, and a timeout is reported as `indeterminate` with
+     * `retryable: false` precisely because the platform cannot tell whether the
+     * money moved. Replaying it transparently is the one retry in this library
+     * that can charge somebody twice, so the client-wide maxRetries of 5 is
+     * deliberately overridden to a single attempt.
+     */
+    expect(attempts).toBe(1)
+  })
+
+  it('sends only opaque references, never card data', async () => {
+    const { client, calls } = clientThatCaptures()
+    const payments = new PaymentsResource(client.transport)
+    await payments.charge('sess-1', {
+      cardUuid: 'card_1',
+      cvvUuid: 'cvv_1',
+      expMonth: 12,
+      expYear: 2030,
+      amount: 15_000,
+      currency: 'ils',
+      provider: 'nedarim',
+      terminalNumber: '1234567',
+    })
+
+    expect(calls[0]!.body).toEqual({
+      card_uuid: 'card_1',
+      cvv_uuid: 'cvv_1',
+      exp_month: 12,
+      exp_year: 2030,
+      amount: 15_000,
+      currency: 'ils',
+      provider: 'nedarim',
+      terminal_number: '1234567',
+    })
+    // Nothing that could be a PAN or a CVV ever reaches a URL.
+    expect(calls[0]!.url).not.toContain('card')
+  })
+
+  it('sends every collection parameter the endpoint marks required', async () => {
+    const { client, calls } = clientThatCaptures()
+    const payments = new PaymentsResource(client.transport)
+    await payments.collectCard('sess-1', {
+      firstDigitTimeoutMs: 30_000,
+      betweenDigitsTimeoutMs: 5000,
+      terminators: ['#'],
+    })
+
+    expect(new URL(calls[0]!.url).pathname).toBe('/v1/sessions/sess-1/payment/card/collect')
+    expect(calls[0]!.body).toEqual({
+      first_digit_timeout_ms: 30_000,
+      between_digits_timeout_ms: 5000,
+      terminators: ['#'],
+    })
+  })
+})
+
+describe('the event catalogue', () => {
+  it('matches the list the live app configuration enumerates', () => {
+    // `blocked_webhook_events` is the only authoritative list the platform
+    // publishes: the names it lets you block cannot drift from the ones it
+    // emits. Copied from GET /api/v1/app on 2026-08-31.
+    expect(PLATFORM_EVENT_NAMES).toHaveLength(38)
+    expect(PLATFORM_EVENT_NAMES).toContain('session.held')
+    expect(PLATFORM_EVENT_NAMES).toContain('session.resumed')
+    expect(PLATFORM_EVENT_NAMES).toContain('room.member.volume_changed')
+    expect(PLATFORM_EVENT_NAMES).toContain('room.member.volume_change_failed')
+    expect(PLATFORM_EVENT_NAMES).toContain('payment.charge.completed')
+    expect(PLATFORM_EVENT_NAMES).toContain('message.delivery_status')
+  })
+
+  it('carries no websocket_relay name and no recording.started', () => {
+    // Neither exists upstream. The relay spelling was renamed on 2026-08-24,
+    // and a recording announces itself with `recording.became_available`.
+    expect(PLATFORM_EVENT_NAMES.some((name) => name.startsWith('websocket_relay.'))).toBe(false)
+    expect(PLATFORM_EVENT_NAMES as readonly string[]).not.toContain('recording.started')
+    expect(PLATFORM_EVENT_NAMES.filter((name) => name.startsWith('websocket.'))).toHaveLength(4)
+  })
+
+  it('still parses the pre-rename spelling, because deliveries are retried', () => {
+    // An event emitted before 2026-08-24 and redelivered now must still become
+    // a typed event rather than falling through as unknown.
+    for (const old of Object.keys(DEPRECATED_EVENT_ALIASES)) {
+      expect(KNOWN_EVENT_NAMES as readonly string[]).toContain(old)
+    }
+    expect(KNOWN_EVENT_NAMES).toHaveLength(PLATFORM_EVENT_NAMES.length + 4)
+  })
+})
+
+describe('a withdrawn route is not an expired session', () => {
+  function clientThatFails(status: number, body: unknown) {
+    const fakeFetch: typeof fetch = async () =>
+      new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+    return new VoiceClient({
+      appUuid: 'app_test',
+      apiKey: 'sk_test',
+      baseUrl: 'https://gateway.test',
+      fetch: fakeFetch,
+      maxRetries: 0,
+    })
+  }
+
+  const ROUTE_GONE = { success: false, error: 'No route matches this path', code: 'not_found' }
+  const SESSION_GONE = { success: false, error: 'Session not found', code: 'not_found' }
+
+  it('separates the two 404s the platform reports with the same code', async () => {
+    // This is exactly what the seven sidecar-relay routes now return.
+    await expect(
+      clientThatFails(404, ROUTE_GONE).relay.create('sess-1', {
+        url: 'wss://relay.test/ws/bot',
+        mediaFormat: {
+          fromSession: { encoding: 'pcm_s16le', sampleRate: 8000 },
+          toSession: { encoding: 'pcm_s16le', sampleRate: 8000 },
+        },
+      }),
+    ).rejects.toBeInstanceOf(VoiceRouteNotFoundError)
+
+    await expect(clientThatFails(404, SESSION_GONE).sessions.answer('sess-1')).rejects.toBeInstanceOf(
+      VoiceNotFoundError,
+    )
+    await expect(clientThatFails(404, SESSION_GONE).sessions.answer('sess-1')).rejects.not.toBeInstanceOf(
+      VoiceRouteNotFoundError,
+    )
+  })
+
+  it('stays a plain not-found if the platform rewords the message', async () => {
+    // The match is on prose, so the fallback has to be the safe direction.
+    const error = await clientThatFails(404, { success: false, error: 'Unknown path', code: 'not_found' })
+      .sessions.answer('sess-1')
+      .catch((e: unknown) => e)
+
+    expect(error).toBeInstanceOf(VoiceNotFoundError)
+    expect(error).not.toBeInstanceOf(VoiceRouteNotFoundError)
   })
 })

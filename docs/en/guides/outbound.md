@@ -179,8 +179,8 @@ which is often what you actually wanted.
 Two limits shape any bulk dialling:
 
 - **Rate limits are per command.** Dialling has its own bucket. A `429` carries
-  `retry_after`, which the transport honours automatically - so a burst does not
-  fail, it slows down.
+  a `Retry-After` header, which the transport honours automatically - so a burst
+  does not fail, it slows down.
 - **Count caps are not rate limits.** Concurrent-call and room caps are separate
   from request rates. Staying under the rate limit does not stop you hitting the
   concurrency cap.

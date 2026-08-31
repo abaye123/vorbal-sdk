@@ -1,14 +1,21 @@
 import type {
+  CardUuid,
   CollectStatus,
+  CvvUuid,
   E164,
   HangupBy,
   HangupCause,
+  MessageDeliveryStatus,
+  MessageUuid,
   OperationId,
+  PaymentCurrency,
+  PaymentProvider,
   RecordingUuid,
   RoomId,
   SessionType,
   SessionUuid,
   Timestamp,
+  VolumeDirection,
 } from '../types.js'
 
 /**
@@ -72,6 +79,24 @@ export interface SessionEndedEvent extends EventBase {
   durationSeconds: number
 }
 
+/**
+ * The session was put on hold.
+ *
+ * Observed state, not a command: there is no hold endpoint, and the platform
+ * emits this when the far end or the network places the call on hold. Added
+ * 2026-08-30.
+ */
+export interface SessionHeldEvent extends EventBase {
+  event: 'session.held'
+  sessionUuid: SessionUuid
+}
+
+/** The counterpart to {@link SessionHeldEvent}. Also observed, not commanded. */
+export interface SessionResumedEvent extends EventBase {
+  event: 'session.resumed'
+  sessionUuid: SessionUuid
+}
+
 // ---------------------------------------------------------------------- DTMF
 
 /** One key press. Fires for every key, whether or not a collection is active. */
@@ -123,30 +148,52 @@ export interface PlaybackFailedEvent extends EventBase {
 // ----------------------------------------------------------------- recording
 
 /**
- * Audio is confirmed to be reaching durable storage.
- * `pullUrl` is the whole recording so far and can be fetched while recording
- * continues; `liveUrl` is a non-seekable live tail. Both are signed and expire.
+ * The URL field carrying recorded audio.
+ *
+ * It was `pull_url` until 2026-08-29, when it was renamed to `media_url` across
+ * both API responses and webhook payloads, with no compatibility alias. The old
+ * name is kept here, optional and deprecated, for one reason only: a delivery
+ * that was emitted before the rename and is being retried now still arrives
+ * spelled the old way, and a redelivery is exactly the moment you least want an
+ * undefined URL. Read `mediaUrl`, and expect `pullUrl` to disappear.
  */
-export interface RecordingBecameAvailableEvent extends EventBase {
+interface RecordingMedia {
+  mediaUrl: string
+  /** @deprecated Renamed to `mediaUrl` on 2026-08-29. Present only on old redeliveries. */
+  pullUrl?: string
+}
+
+/**
+ * Audio is confirmed to be reaching durable storage.
+ * `mediaUrl` is the whole recording so far and can be fetched while recording
+ * continues; `liveUrl` is a non-seekable live tail that joins at the live edge
+ * rather than replaying. Both are signed and expire, by default 24 hours after
+ * the event, and fetching one does not extend its window.
+ */
+export interface RecordingBecameAvailableEvent extends EventBase, RecordingMedia {
   event: 'recording.became_available'
   sessionUuid?: SessionUuid
   roomId?: RoomId
   recordingUuid: RecordingUuid
   operationUuid: OperationId
-  pullUrl: string
   liveUrl?: string
   expiresAt: Timestamp
 }
 
-export interface RecordingEndedEvent extends EventBase {
+export interface RecordingEndedEvent extends EventBase, RecordingMedia {
   event: 'recording.ended'
   sessionUuid?: SessionUuid
   roomId?: RoomId
   recordingUuid: RecordingUuid
   /** Carries the originating start command's id, even when a stop caused it. */
   operationUuid: OperationId
-  pullUrl: string
+  /** A freshly minted URL with its own download window, not the earlier one. */
   expiresAt: Timestamp
+  /**
+   * Whole seconds of wall clock. Counts masked stretches only when the
+   * recording was created with `includeGaps`, so this can be shorter than the
+   * call without anything having gone wrong.
+   */
   duration?: number
 }
 
@@ -156,7 +203,10 @@ export interface RecordingFailedEvent extends EventBase {
   recordingUuid: RecordingUuid
   operationUuid: OperationId
   error: string
-  pullUrl: string
+  /** Optional here, unlike the other two: a recording can fail before any audio exists. */
+  mediaUrl?: string
+  /** @deprecated Renamed to `mediaUrl` on 2026-08-29. */
+  pullUrl?: string
 }
 
 export interface RecordingSpeechStartedEvent extends EventBase {
@@ -215,6 +265,39 @@ export interface RoomMemberUnmutedEvent extends EventBase {
   sessionUuid: SessionUuid
 }
 
+/**
+ * A member's volume was changed.
+ *
+ * Since 2026-08-30 a `/room/volume` command reports its result through exactly
+ * one terminal webhook: this or {@link RoomMemberVolumeChangeFailedEvent},
+ * never both. Room-wide webhooks are also delivered in order per room as of the
+ * same date, so a pair of volume changes cannot arrive reversed.
+ *
+ * The direction names here follow the 2026-08-30 rename: `from_member` and
+ * `to_member` rather than `in` and `out`.
+ */
+export interface RoomMemberVolumeChangedEvent extends EventBase {
+  event: 'room.member.volume_changed'
+  roomId: RoomId
+  sessionUuid: SessionUuid
+  volume?: number
+  direction?: VolumeDirection
+  /** Which directions actually took effect, when the platform reports them. */
+  appliedDirections?: VolumeDirection[]
+}
+
+/** A full or partial failure to apply a volume change. */
+export interface RoomMemberVolumeChangeFailedEvent extends EventBase {
+  event: 'room.member.volume_change_failed'
+  roomId: RoomId
+  sessionUuid: SessionUuid
+  volume?: number
+  direction?: VolumeDirection
+  /** Present on a partial failure: these directions did not take effect. */
+  failedDirections?: VolumeDirection[]
+  reason?: string
+}
+
 export interface RoomMemberVoiceActivityEvent extends EventBase {
   event: 'room.member.voice_activity_changed'
   roomId: RoomId
@@ -238,41 +321,54 @@ export interface RoomPlaybackFailedEvent extends EventBase {
   error: string
 }
 
-// ----------------------------------------------------------- websocket relay
+// ---------------------------------------------------------------- websocket
 
 /**
- * The relay events were renamed from `websocket.*` to `websocket_relay.*`.
- * The webhook reference pages and the changelog currently disagree on this, so
- * the normaliser accepts both spellings and reports the newer one.
+ * The lifecycle of a standalone WebSocket session.
+ *
+ * These are the `websocket.*` events. This library reported them as
+ * `websocket_relay.*` for a while, on the reading that the relay was the newer
+ * spelling; the migration announced on 2026-08-24 settled it the other way, and
+ * `websocket.*` is the name the platform uses. The `websocket_relay.*`
+ * interfaces below are kept as deprecated aliases.
+ *
+ * Delivery of all four was broken until 2026-08-31 and is now fixed, so an
+ * integration written against them before that date may never have seen one
+ * arrive. If you concluded they did not fire, try again.
+ *
+ * `websocket.connected` advances the session from `connecting` to `answered`
+ * **without** emitting `session.answered`, so do not wait for that one here.
  */
-export interface RelayConnectedEvent extends EventBase {
-  event: 'websocket_relay.connected'
+export interface WebsocketConnectedEvent extends EventBase {
+  event: 'websocket.connected'
   sessionUuid: SessionUuid
   operationUuid?: OperationId
 }
 
-export interface RelayDisconnectedEvent extends EventBase {
-  event: 'websocket_relay.disconnected'
+/** An established connection closed. A `session.ended` follows. */
+export interface WebsocketDisconnectedEvent extends EventBase {
+  event: 'websocket.disconnected'
   sessionUuid: SessionUuid
   operationUuid?: OperationId
+  /** The close code, or `0` when none was available. */
   code?: number
+  /** The close reason, or an empty string when none was available. */
   reason?: string
 }
 
 /**
- * Why the relay could not be established.
+ * Why the connection could not be established.
  *
  * Added 2026-08-20 as a closed, stable enum. Before it, the only signals were
  * `error` (two broad categories) and `http_status`, which is `0` for anything
  * that fails before a handshake response - so a DNS failure, a TLS failure and
- * a codec mismatch were indistinguishable.
+ * a codec mismatch were indistinguishable. Branch on `reason`, not on `error`.
  *
- * It is optional here because the platform may still emit events without it,
- * and because the published event page had not caught up at the time of
- * writing. Treat a missing `reason` as "not classified" rather than assuming
+ * It is optional on the event because the platform may still emit events
+ * without it. Treat a missing `reason` as "not classified" rather than assuming
  * one, and keep any handling of `error` you already have.
  */
-export type RelayFailureReason =
+export type WebsocketFailureReason =
   /** The session's own codec cannot be carried in the profile you asked for. */
   | 'session_codec_unsupported'
   /** The host did not resolve, or nothing accepted a connection. */
@@ -281,26 +377,183 @@ export type RelayFailureReason =
   | 'tls_failed'
   /** Your server answered the upgrade and refused it. */
   | 'handshake_rejected'
-  /** The session was not in a state that permits a relay. */
-  | 'relay_precondition_failed'
+  /**
+   * A platform-side prerequisite for opening the connection was not met.
+   *
+   * Called `relay_precondition_failed` until 2026-08-30. The platform states
+   * there is no compatibility alias, so validate against the new name; the
+   * union stays widened, which means an old value still type-checks if one
+   * turns up on a retried delivery.
+   */
+  | 'connection_precondition_failed'
   | (string & {})
 
-export interface RelayFailedEvent extends EventBase {
-  event: 'websocket_relay.failed'
+export interface WebsocketFailedEvent extends EventBase {
+  event: 'websocket.failed'
   sessionUuid: SessionUuid
   operationUuid?: OperationId
   /** Zero when no HTTP response was received at all, i.e. a connection-level failure. */
   httpStatus?: number
+  /** A sanitised category: `handshake_failed` or `connection_failed`. */
   error: string
   /** Since 2026-08-20. Absent on older deployments; do not require it. */
-  reason?: RelayFailureReason
+  reason?: WebsocketFailureReason
 }
 
-export interface RelayAudioCompletedEvent extends EventBase {
-  event: 'websocket_relay.audio_playback_completed'
+/**
+ * Every byte your server sent has been played and the buffer is idle.
+ *
+ * A lifecycle signal about the platform's buffer, not proof that anybody heard
+ * non-silent audio.
+ */
+export interface WebsocketAudioCompletedEvent extends EventBase {
+  event: 'websocket.audio_playback_completed'
   sessionUuid: SessionUuid
   operationUuid?: OperationId
+  /** Zero when unavailable. */
   playedMs: number
+}
+
+/**
+ * The pre-2026-08-24 spelling of the four events above.
+ *
+ * This is the one place where a removed name is treated as a genuine rename
+ * rather than as a possible deployment regression - the distinction the sidecar
+ * relay routes turn on, see {@link RelayResource}. There, nothing was announced
+ * and the documentation still described the routes, so the methods stayed. Here
+ * the migration was announced in the changelog on 2026-08-24 and the new names
+ * are the ones the live app configuration enumerates, so `websocket_relay.*` is
+ * genuinely the old name.
+ *
+ * They stay parseable rather than being deleted because deliveries are retried:
+ * an event emitted before the rename and redelivered afterwards must still turn
+ * into a typed event instead of falling through to {@link UnknownEvent}. The
+ * router treats each pair as one name, so a listener on either spelling sees
+ * both. Write new code against `websocket.*`.
+ *
+ * @deprecated Use {@link WebsocketConnectedEvent}.
+ */
+export interface RelayConnectedEvent extends Omit<WebsocketConnectedEvent, 'event'> {
+  event: 'websocket_relay.connected'
+}
+
+/** @deprecated Use {@link WebsocketDisconnectedEvent}. */
+export interface RelayDisconnectedEvent extends Omit<WebsocketDisconnectedEvent, 'event'> {
+  event: 'websocket_relay.disconnected'
+}
+
+/** @deprecated Use {@link WebsocketFailedEvent}. */
+export interface RelayFailedEvent extends Omit<WebsocketFailedEvent, 'event'> {
+  event: 'websocket_relay.failed'
+}
+
+/** @deprecated Use {@link WebsocketAudioCompletedEvent}. */
+export interface RelayAudioCompletedEvent extends Omit<WebsocketAudioCompletedEvent, 'event'> {
+  event: 'websocket_relay.audio_playback_completed'
+}
+
+/** @deprecated Use {@link WebsocketFailureReason}. */
+export type RelayFailureReason = WebsocketFailureReason
+
+// ----------------------------------------------------------------- payments
+
+/**
+ * A card number was collected, as an opaque reference.
+ *
+ * There are no digits in this payload and there is no way to ask for them:
+ * `cardUuid` is a call-scoped handle, and `last4` and `brand` are the only
+ * display values that exist. It is single-use, it expires within the hour, and
+ * a charge consumes it on its first provider attempt.
+ *
+ * A rejected card reports a sanitised `reason`, for example
+ * `luhn_check_failed`, without disclosing what was keyed.
+ */
+export interface PaymentCardCollectedEvent extends EventBase {
+  event: 'payment.card.collected'
+  sessionUuid: SessionUuid
+  operationUuid: OperationId
+  cardUuid?: CardUuid
+  /** Safe display values only: the last four digits and the brand. */
+  paymentMethodDetails?: { card?: { last4?: string; brand?: string } }
+  /** Present when nothing usable was collected, e.g. `luhn_check_failed`. */
+  reason?: string
+}
+
+/** A CVV was collected, as an opaque reference. Same rules as the card. */
+export interface PaymentCvvCollectedEvent extends EventBase {
+  event: 'payment.cvv.collected'
+  sessionUuid: SessionUuid
+  operationUuid: OperationId
+  cvvUuid?: CvvUuid
+  reason?: string
+}
+
+/**
+ * The trusted, terminal outcome of a charge.
+ *
+ * Deduplicate on `operationUuid`: this is emitted even if the session ends
+ * first, and it can outlive a restart.
+ *
+ * `indeterminate` with `retryable: false` means the platform does not know
+ * whether the money moved and will not find out. Do not resend the charge -
+ * the references are consumed either way. Reconcile with the provider.
+ *
+ * The payload deliberately excludes the PAN, the CVV, the expiry, identity
+ * numbers, customer PII, provider transaction ids, authorisation codes, receipt
+ * URLs and raw provider responses.
+ */
+export interface PaymentChargeCompletedEvent extends EventBase {
+  event: 'payment.charge.completed'
+  sessionUuid: SessionUuid
+  operationUuid: OperationId
+  status: 'success' | 'failed' | 'indeterminate' | (string & {})
+  retryable: boolean
+  /** The trusted amount, as charged, not as requested. */
+  amount: number
+  currency: PaymentCurrency
+  provider: PaymentProvider
+  terminalNumber: string
+  /** Present on success. */
+  receiptCreated?: Timestamp
+  installmentCount?: number
+}
+
+// --------------------------------------------------------------------- SMS
+
+interface MessageEventBase extends EventBase {
+  messageUuid: MessageUuid
+  channel: 'sms' | (string & {})
+  direction: 'outbound' | (string & {})
+}
+
+/** The provider positively acknowledged queueing the message. */
+export interface MessageQueuedEvent extends MessageEventBase {
+  event: 'message.queued'
+  from: string
+  to: E164
+}
+
+/**
+ * The provider reported positive evidence that it sent the message onward.
+ *
+ * May be skipped entirely: a `message.delivery_status` can arrive with no
+ * `message.sent` before it, so do not treat this as a required step.
+ */
+export interface MessageSentEvent extends MessageEventBase {
+  event: 'message.sent'
+  from: string
+  to: E164
+}
+
+/**
+ * The final delivery outcome. Carries neither `from` nor `to`.
+ *
+ * `unknown` is terminal but is not a failure: monitoring ended without
+ * conclusive evidence either way.
+ */
+export interface MessageDeliveryStatusEvent extends MessageEventBase {
+  event: 'message.delivery_status'
+  deliveryStatus: MessageDeliveryStatus
 }
 
 // ------------------------------------------------------------------- unknown
@@ -323,9 +576,14 @@ export type VoiceEvent =
   | SessionRingingStartedEvent
   | SessionEarlyMediaStartedEvent
   | SessionAnsweredEvent
+  | SessionHeldEvent
+  | SessionResumedEvent
   | SessionEndedEvent
   | DtmfReceivedEvent
   | DigitsCollectedEvent
+  | PaymentCardCollectedEvent
+  | PaymentCvvCollectedEvent
+  | PaymentChargeCompletedEvent
   | PlaybackStartedEvent
   | PlaybackStoppedEvent
   | PlaybackFailedEvent
@@ -340,9 +598,18 @@ export type VoiceEvent =
   | RoomMemberLeftEvent
   | RoomMemberMutedEvent
   | RoomMemberUnmutedEvent
+  | RoomMemberVolumeChangedEvent
+  | RoomMemberVolumeChangeFailedEvent
   | RoomMemberVoiceActivityEvent
   | RoomPlaybackEndedEvent
   | RoomPlaybackFailedEvent
+  | MessageQueuedEvent
+  | MessageSentEvent
+  | MessageDeliveryStatusEvent
+  | WebsocketConnectedEvent
+  | WebsocketDisconnectedEvent
+  | WebsocketFailedEvent
+  | WebsocketAudioCompletedEvent
   | RelayConnectedEvent
   | RelayDisconnectedEvent
   | RelayFailedEvent
@@ -355,14 +622,33 @@ export type VoiceEventName = Exclude<VoiceEvent, UnknownEvent>['event']
 /** Narrows the union to one member by name. */
 export type EventOf<N extends VoiceEventName> = Extract<VoiceEvent, { event: N }>
 
-export const KNOWN_EVENT_NAMES = [
+/**
+ * The platform's event catalogue, in its order.
+ *
+ * Not assembled by hand: this is the `blocked_webhook_events` enum from
+ * `GET /api/v1/app`, which is the only authoritative list the platform
+ * publishes - it is the set of names it will let an application block, so it
+ * cannot drift from the set it emits. Read from the live API on 2026-08-31.
+ *
+ * Two absences are worth knowing about. There is no `websocket_relay.*` in it
+ * at all, which is what settles the 2026-08-24 rename. And there is no
+ * `recording.started`: a recording announces itself with
+ * `recording.became_available`, once the audio is actually reaching storage,
+ * and there is no earlier event to wait for.
+ */
+export const PLATFORM_EVENT_NAMES = [
   'session.created',
-  'session.ringing_started',
-  'session.early_media_started',
   'session.answered',
   'session.ended',
+  'session.ringing_started',
+  'session.early_media_started',
+  'session.held',
+  'session.resumed',
   'dtmf.received',
   'digits.collected',
+  'payment.card.collected',
+  'payment.cvv.collected',
+  'payment.charge.completed',
   'playback.started',
   'playback.stopped',
   'playback.failed',
@@ -377,14 +663,61 @@ export const KNOWN_EVENT_NAMES = [
   'room.member.left',
   'room.member.muted',
   'room.member.unmuted',
+  'room.member.volume_changed',
+  'room.member.volume_change_failed',
   'room.member.voice_activity_changed',
   'room.playback.ended',
   'room.playback.failed',
-  'websocket_relay.connected',
-  'websocket_relay.disconnected',
-  'websocket_relay.failed',
-  'websocket_relay.audio_playback_completed',
+  'message.queued',
+  'message.sent',
+  'message.delivery_status',
+  'websocket.connected',
+  'websocket.disconnected',
+  'websocket.failed',
+  'websocket.audio_playback_completed',
 ] as const satisfies readonly VoiceEventName[]
+
+/**
+ * Old event names that still parse, mapped to what they are called now.
+ *
+ * Only the WebSocket four are here, and only because the rename was announced.
+ * See the note on {@link RelayConnectedEvent} for why an *unannounced*
+ * disappearance is treated as the opposite - kept, not migrated.
+ */
+export const DEPRECATED_EVENT_ALIASES = {
+  'websocket_relay.connected': 'websocket.connected',
+  'websocket_relay.disconnected': 'websocket.disconnected',
+  'websocket_relay.failed': 'websocket.failed',
+  'websocket_relay.audio_playback_completed': 'websocket.audio_playback_completed',
+} as const satisfies Record<string, VoiceEventName>
+
+/**
+ * Every name the library models: the catalogue plus the deprecated aliases.
+ *
+ * The aliases belong here because this list is what decides whether a delivery
+ * becomes a typed event or an {@link UnknownEvent}, and a retry of an event
+ * emitted before 2026-08-24 must not lose its fields on the way in.
+ */
+export const KNOWN_EVENT_NAMES = [
+  ...PLATFORM_EVENT_NAMES,
+  ...(Object.keys(DEPRECATED_EVENT_ALIASES) as (keyof typeof DEPRECATED_EVENT_ALIASES)[]),
+] as const satisfies readonly VoiceEventName[]
+
+/**
+ * Every spelling of one event name: the name itself, plus its alias in
+ * whichever direction it exists.
+ *
+ * The router uses this so that a listener registered on either spelling of a
+ * renamed event is woken by both, without the payload being rewritten under
+ * anyone.
+ */
+export function eventNameAliases(name: string): string[] {
+  const canonical = (DEPRECATED_EVENT_ALIASES as Record<string, string>)[name]
+  if (canonical) return [name, canonical]
+
+  const deprecated = Object.entries(DEPRECATED_EVENT_ALIASES).find(([, to]) => to === name)?.[0]
+  return deprecated ? [name, deprecated] : [name]
+}
 
 /** True when the event is one the library models. */
 export function isKnownEvent(event: VoiceEvent): event is Exclude<VoiceEvent, UnknownEvent> {

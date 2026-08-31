@@ -2,8 +2,12 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   HANGUP_CAUSES,
   Transport,
+  VoiceAuthError,
   VoiceClient,
   VoiceConnectionError,
+  type VoiceError,
+  VoiceNotFoundError,
+  VoiceRateLimitError,
   VoiceUnavailableError,
   isRetryableHangup,
 } from '../src/index.js'
@@ -364,7 +368,7 @@ describe('room, the rest of the surface', () => {
 
     await room.mute('sess-1')
     await room.unmute('sess-1')
-    await room.setMemberVolume('sess-1', 7, 'out')
+    await room.setMemberVolume('sess-1', 7, 'to_member')
     await room.setPlaybackVolume(40)
 
     // Mute and volume are session endpoints even though they are conceptually
@@ -403,7 +407,10 @@ describe('room, the rest of the surface', () => {
 
     // Resolving on the 202 would hand back a URL that is not yet backed by
     // anything, and the first fetch of it would 404.
-    await expect(recording).resolves.toMatchObject({ recordingUuid: 'rec-1', pullUrl: 'https://x/rec-1.wav' })
+    await expect(recording).resolves.toMatchObject({
+      recordingUuid: 'rec-1',
+      mediaUrl: 'https://x/rec-1.wav',
+    })
     expect(requests).toContain('POST /api/v1/rooms/room-1/playback/record')
   })
 
@@ -416,12 +423,9 @@ describe('room, the rest of the surface', () => {
 
 describe('playback source errors', () => {
   const failure = (detail: Record<string, unknown>) =>
-    new Response(
-      JSON.stringify({ success: false, error: 'Source failed', code: 'playback_source_error', detail }),
-      {
-        status: 502,
-      },
-    )
+    new Response(JSON.stringify({ message: 'Source failed', code: 'playback_source_error', detail }), {
+      status: 502,
+    })
 
   function clientAnswering(response: Response) {
     return new VoiceClient({
@@ -482,7 +486,7 @@ describe('playback source errors', () => {
 
   it('survives a 502 with no detail block at all', async () => {
     const client = clientAnswering(
-      new Response(JSON.stringify({ success: false, code: 'playback_source_error' }), { status: 502 }),
+      new Response(JSON.stringify({ code: 'playback_source_error' }), { status: 502 }),
     )
 
     // Older deployments, and any future one that omits it. Absent detail must
@@ -492,5 +496,154 @@ describe('playback source errors', () => {
       reason: null,
       retryable: false,
     })
+  })
+})
+
+/**
+ * The response envelope as it stands after 2026-08-27, when `success` was
+ * dropped and `error` became `message`, and after 2026-08-28, when retry timing
+ * moved into the standard `Retry-After` header. Every body below is one the live
+ * platform actually returned on 2026-08-31.
+ */
+describe('the error envelope', () => {
+  /**
+   * Fails one GET and hands back the error. Retries are off: each case is about
+   * what the platform said, and a 429 would otherwise sit through its own wait.
+   */
+  async function failureFrom(status: number, body: unknown, headers?: Record<string, string>) {
+    const client = new VoiceClient({
+      appUuid: 'a',
+      apiKey: 'b',
+      baseUrl: 'https://gw.test',
+      maxRetries: 0,
+      fetch: async () => new Response(JSON.stringify(body), { status, headers }),
+    })
+
+    return client.sessions.get('sess-1').then(
+      () => {
+        throw new Error('the request was supposed to fail')
+      },
+      (cause: unknown) => cause as VoiceError,
+    )
+  }
+
+  it('reads the prose out of the message field', async () => {
+    const error = await failureFrom(404, { message: 'Session not found', code: 'not_found' })
+
+    expect(error.name).toBe('VoiceNotFoundError')
+    expect(error.code).toBe('not_found')
+    // Degrading to "Request failed with HTTP 404" is the failure mode this
+    // guards: the field was renamed, and reading only the old name is silent.
+    expect(error.message).toBe('Session not found')
+  })
+
+  it('still reads the pre-2026-08-27 error field', async () => {
+    const error = await failureFrom(404, { success: false, error: 'Session not found', code: 'not_found' })
+
+    // The platform has changed this envelope twice already, so the old name is
+    // kept as a fallback rather than deleted.
+    expect(error.message).toBe('Session not found')
+  })
+
+  it('surfaces the single validation error the platform now returns', async () => {
+    const error = await failureFrom(400, {
+      message: 'The "channels" field is required',
+      code: 'invalid_request',
+    })
+
+    expect(error.name).toBe('VoiceValidationError')
+    // One error per response since 2026-08-27, named and specific, so it can be
+    // shown to a developer as it stands.
+    expect(error.message).toBe('The "channels" field is required')
+  })
+
+  it('tells a withdrawn route apart from an expired session, on the message', async () => {
+    const route = await failureFrom(404, { message: 'No route matches this path', code: 'not_found' })
+    const session = await failureFrom(404, { message: 'Session not found', code: 'not_found' })
+
+    // Both are `code: not_found` and only the prose differs, so the rename broke
+    // this discrimination entirely rather than degrading it.
+    expect(route.name).toBe('VoiceRouteNotFoundError')
+    expect(route).toBeInstanceOf(VoiceNotFoundError)
+    expect(session.name).toBe('VoiceNotFoundError')
+  })
+
+  /** The wait a 429 came back with, having first confirmed it is a rate limit. */
+  async function retryAfterFrom(body: unknown, headers?: Record<string, string>): Promise<number> {
+    const error = await failureFrom(429, body, headers)
+    expect(error).toBeInstanceOf(VoiceRateLimitError)
+    return (error as VoiceRateLimitError).retryAfter
+  }
+
+  it('takes the wait from Retry-After as a count of seconds', async () => {
+    const seconds = await retryAfterFrom(
+      { message: 'Too many requests', code: 'rate_limited' },
+      { 'Retry-After': '12' },
+    )
+
+    expect(seconds).toBe(12)
+  })
+
+  it('takes the wait from Retry-After as an HTTP-date', async () => {
+    const seconds = await retryAfterFrom(
+      { message: 'Too many requests', code: 'rate_limited' },
+      { 'Retry-After': new Date(Date.now() + 30_000).toUTCString() },
+    )
+
+    // RFC 9110 allows either form. The date is resolved against the local clock,
+    // so the assertion allows for the second that may pass during the test.
+    expect(seconds).toBeGreaterThanOrEqual(28)
+    expect(seconds).toBeLessThanOrEqual(31)
+  })
+
+  it('treats an HTTP-date already in the past as no wait at all', async () => {
+    const seconds = await retryAfterFrom(
+      { code: 'rate_limited' },
+      { 'Retry-After': new Date(Date.now() - 60_000).toUTCString() },
+    )
+
+    // A skewed clock or a response that sat in a queue must not turn into a
+    // negative delay handed to setTimeout.
+    expect(seconds).toBe(0)
+  })
+
+  it('falls back to a second when Retry-After is not a value at all', async () => {
+    const seconds = await retryAfterFrom({ code: 'rate_limited' }, { 'Retry-After': 'in a little while' })
+
+    // Unparseable must mean "we were not told", not NaN.
+    expect(seconds).toBe(1)
+  })
+
+  it('falls back to the pre-2026-08-28 retry_after body field', async () => {
+    expect(await retryAfterFrom({ code: 'rate_limited', retry_after: 7 })).toBe(7)
+  })
+
+  it('prefers the header over the body field when a gateway sends both', async () => {
+    // The header is where the platform now states this, so a stale body field
+    // must not hold the caller back for a minute and a half.
+    expect(await retryAfterFrom({ code: 'rate_limited', retry_after: 90 }, { 'Retry-After': '3' })).toBe(3)
+  })
+
+  it('reports a malformed Authorization header as an auth failure, not a bad request', async () => {
+    const error = await failureFrom(400, {
+      message: 'Missing Authorization header. Expected format: Bearer <app_uuid>:<api_key>',
+      code: 'invalid_authorization_header',
+    })
+
+    // It arrives as a 400, so the status alone would make it a
+    // VoiceValidationError and send the caller hunting through a request body
+    // that is perfectly fine.
+    expect(error).toBeInstanceOf(VoiceAuthError)
+    expect(error.code).toBe('invalid_authorization_header')
+    expect(error.status).toBe(400)
+  })
+
+  it('still reports a wrong key as an auth failure', async () => {
+    const error = await failureFrom(401, { message: 'Invalid API key', code: 'unauthorized' })
+
+    // The other half of the split: the header was well formed, the key was not
+    // one the platform knows.
+    expect(error).toBeInstanceOf(VoiceAuthError)
+    expect(error.message).toBe('Invalid API key')
   })
 })

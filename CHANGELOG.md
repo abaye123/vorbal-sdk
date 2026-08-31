@@ -17,8 +17,10 @@ Nothing released yet. The package is `"private": true` and every version below
 
 ### Added
 
-- Layer 1 coverage of all 50 documented endpoints, minus `/health` and `/livez`
-  which are infrastructure probes rather than API surface.
+- Layer 1 coverage of every documented endpoint, minus `/health` and `/livez`
+  which are infrastructure probes rather than API surface. As of 2026-08-31 that
+  is 55 operations across 45 paths, including the SMS, payments and
+  application-configuration surfaces.
 - Layer 2 handles: `voice.call(uuid)` and `voice.room(roomId)`, which turn the
   accept-then-await-a-webhook dance into a single awaited call.
 - Full Standard Webhooks verification: Ed25519, key rotation, mandatory `aud`
@@ -49,17 +51,162 @@ Nothing released yet. The package is `"private": true` and every version below
   signatures without being exported, so a caller could be handed a value whose
   type they could not name.
 
+- Every DTMF parameter and press duration is now sent explicitly, using the
+  values the platform currently applies. It announced on 2026-08-23 that omitted
+  non-boolean fields will become `400`, so this changes nothing today and
+  survives the change. An explicit `terminators: []` is preserved, since it
+  deliberately disables terminators.
 - Session correlation tolerates a missing node prefix. The platform strips it
   from `session_uuid` on its own error path, so strict matching dropped exactly
   the events that report a failure. See the pitfalls page.
 
 ### Platform-driven
 
+- **2026-08-31** Secure card payments arrived: `payment/card/collect`,
+  `payment/cvv/collect` and `payment/charges`. Collection returns opaque
+  `card_<uuid>` / `cvv_<uuid>` references and never the digits, so
+  `PaymentsResource` only ever moves references. `charge()` sends
+  `maxRetries: 0` deliberately - the platform documents a charge timeout as
+  `indeterminate` with `retryable: false`, and the first provider attempt
+  atomically consumes both references, so an automatic replay is the one retry
+  in this library that could take somebody's money twice. Two constraints that
+  are invisible from the signatures are in the TSDoc instead: secure collection
+  and room membership are mutually exclusive (`409`), and Nedarim takes whole
+  shekels, so an amount in agorot must divide by 100.
+- **2026-08-30** *Breaking:* recordings became addressable resources.
+  `recording/start` is now `POST .../recordings` and returns a
+  `recording_uuid`; stop, mask and unmask moved under
+  `.../recordings/{recording_uuid}/`. `channels` and `direction` became
+  required, so the library sends `mono` and `both` - the values the endpoint
+  already applied - the same way `COLLECT_DEFAULTS` handles DTMF. `start()`
+  hands back a handle that closes over the uuid, so the common path does not
+  thread it by hand. Reading is new: `list()` and `get()`. On 08-29 the media
+  URL was renamed `pull_url` to `media_url`, carried through to
+  `RecordingHandle.mediaUrl`.
+- **2026-08-30** *Breaking:* generated audio moved from `type: "stream"` to
+  `type: "push"`, which returns a short-lived ingest target you stream raw
+  samples to. `type: "stream"` now means a hosted live AAC stream and rejects a
+  `media_format`. `push()`, `pushAudio()` and `uploadPushedAudio()` cover the
+  handshake. Push accepts 8, 16, 24 and 48 kHz only - narrower than the
+  WebSocket relay - and the rate must be an integer even though the spec types
+  it as a string, on both the PCM and the mu-law arm. Finite playback gained
+  MP3 alongside WAV, and `silence` became a bare `{ type: "silence" }`.
+- **2026-08-30** *Breaking:* room member volume directions `in` and `out`
+  became `from_member` and `to_member`. Rejected outright rather than silently
+  misread, which is the good kind of breaking change. The volume itself is 1 to
+  9; the published OpenAPI claims 0 to 200 for this route, which belongs to room
+  *playback* volume instead. `setMemberVolume` now checks both locally.
+- **2026-08-30** Rooms accept `voice_activity_events` at creation, sessions
+  report `session.held` and `session.resumed` (observed states - there is no
+  hold command), and `room/volume` reports through exactly one terminal webhook.
+- **2026-08-30** *Breaking:* the WebSocket failure reason
+  `relay_precondition_failed` became `connection_precondition_failed`.
+- **2026-08-28** SMS: `POST /v1/messages`, plus reads for one message and the
+  list. `Idempotency-Key` is required, and omitting it is reported as
+  `Idempotency-Key contains invalid characters or exceeds maximum length`, which
+  is wrong - the header was absent. The library requires it at the type level so
+  that error is unreachable. Sending from a number outside `sms_identities`
+  returns `403`.
+- **2026-08-24** *Breaking:* the WebSocket events went back to `websocket.*`,
+  having become `websocket_relay.*` on 08-19 - a full circle in five days.
+  `normaliseEventName` was pointing the wrong way after the reversal, so a
+  listener on the current name would never have fired. It now reports
+  `websocket.*` and still accepts the retired spelling, because a delivery can
+  be in flight across a rename.
+- **2026-08-31** *Breaking, and unannounced:* `POST /v1/sessions:connectWebsocket`
+  changed body shape. The flat `websocket.media_format` is rejected with
+  `The "websocket.media_format.encoding" field is not allowed`; it is now
+  `media_format.from_session` and `media_format.to_session`, each chosen
+  independently, and a mixed pair is legal. `start_muted` and
+  `connection_headers` were added at the same time, the latter being the natural
+  place for your own authentication or a correlation id. Found by probing, not
+  from the changelog.
+- **2026-08-31** *Observed, not announced:* `GET /v1/sessions` returns every
+  WebSocket session twice, once under the bare uuid with state `connecting` and
+  once under the prefixed uuid with state `answered`, and the bare id `404`s on
+  every other route. This is the node-prefix defect showing up in a plain REST
+  read rather than in failure webhooks. `sessions.list()` returns the
+  addressable rows in `sessions` and the shadow rows in `unaddressable`, so the
+  default path cannot hand a caller ids that do not resolve. Two related traps
+  are documented: `state: "answered"` on a WebSocket session does not mean the
+  platform reached your server, and a `202` from `DELETE /v1/sessions/{uuid}` had
+  not ended five sessions sixty seconds later.
+- **2026-08-31** `POST /v1/sessions/{uuid}/reject` and `/cancel` refuse an
+  inbound call and abandon an outbound dial before answer. Both are on `Call`.
+- **2026-08-31** *Breaking:* the error envelope was restandardised on 08-27 and
+  the field carrying the human-readable text is now `message`, not `error`.
+  `success` is gone. This is the quietest breaking change the platform has
+  shipped: nothing throws, `body.error` simply reads `undefined`, so every error
+  message degrades to a generic `HTTP 404` and the prose match behind
+  `VoiceRouteNotFoundError` stops firing. The library now reads `message` and
+  falls back to `error`, in that order, because a shape this platform has moved
+  once it may move again.
+- **2026-08-31** *Breaking:* a malformed or missing `Authorization` header is now
+  `400` with `code: invalid_authorization_header`, while a well-formed header
+  with a bad key stays `401 unauthorized`. Left alone, the 400 landed in
+  validation handling and told the caller to fix their request body when their
+  credentials were the problem. The code is routed to `VoiceAuthError` ahead of
+  the status switch, so both arrive as an auth failure.
+- **2026-08-31** Only one validation error is returned per response now, naming
+  the field: `The "channels" field is required`.
+- **2026-08-28** *Breaking:* retry timing moved from a `retry_after` body field
+  to the standard `Retry-After` response header, on `429` and `529` alike.
+  Silent again: `retry_after` reads `undefined` and every rate limit backs off
+  the 1-second default instead of what the platform asked for. `retryAfterSeconds`
+  parses both RFC 9110 forms, delta-seconds and HTTP-date, clamps a past date to
+  zero, and still falls back to the body field. A `529` now honours the header
+  too, where it previously got the library's own backoff guess.
+- **2026-08-27** *Breaking:* `GET /api/v1/app/webhook` and `PUT
+  /api/v1/app/webhook` were replaced by `GET /api/v1/app` and `PATCH
+  /api/v1/app`. The old paths are `404`. The replacement returns the whole
+  application document - webhook URL, blocked events, inbound numbers, outbound
+  caller ids, SMS identities and the room limits - so the narrow
+  webhook-configuration resource became an application-configuration one.
+
+- **2026-08-25** *Breaking, and unannounced:* the seven sidecar-relay routes
+  under `/v1/sessions/{uuid}/websocket-relay` were removed. They answer
+  `404 No route matches this path`, which is the body a route that never existed
+  returns; every other session subroute still answers `Session not found` for a
+  fake session id. They disappeared from the OpenAPI between 08-23 and 08-25
+  with no changelog entry, and the platform's prose pages still document all
+  seven. `/api/v1/...`, `websocket_relay`, `/relay` and a `:attachWebsocket`
+  verb form were probed; none exists.
+
+  The methods are kept, because an unannounced removal that contradicts the
+  vendor's own documentation reads as a deployment regression rather than a
+  decision, and deleting them would make a platform outage into a breaking
+  change here. `VoiceRouteNotFoundError` was added so a withdrawn route is
+  distinguishable from an expired session - the platform reports both as 404
+  with `code: not_found`, differing only in the message. The coverage test now
+  carries an explicit exception list that fails if the routes return, so the
+  exception cannot outlive its reason. Standalone WebSocket sessions are
+  unaffected.
+- **2026-08-25** `mulaw` at 8000 Hz is finally accepted, on the fourth
+  announcement and after three verified rejections. `sample_rate` must be the
+  integer `8000`: the published OpenAPI types it as the string `"8000"`, which
+  the gateway rejects.
+- **2026-08-25** Relay `pcm_s16le` is wide again: any multiple of 8 kHz from
+  8 kHz to 192 kHz, reversing the 08-19 narrowing. Verified at 8000, 48000 and
+  192000. `RELAY_SAMPLE_RATES` is exported for a runtime list, and
+  `RelaySampleRate` is derived from it.
 - **2026-08-19** Correlation moved from `operation_uuid` in the body or query to
   the `Operation-Id` request header. Every command was migrated.
 - **2026-08-19** Media assets are gone: playback takes direct WAV URLs, which the
   gateway fetches at the moment it plays them.
 - **2026-08-19** Relay `pcm_s16le` narrowed to 8000, 16000 and 24000 Hz.
+- **2026-08-23** Relay URLs accept any TCP port from 1 to 65535. The local check
+  no longer constrains the port at all: three days earlier it had to be the
+  scheme's default, written out explicitly, and a validator still enforcing that
+  would reject URLs the platform accepts. Only the scheme, the query string and
+  the non-empty path are still checked.
+- **2026-08-23** *Announced, not yet enforced:* omitted non-boolean request
+  fields will return `400`, and room file playback will require `type: "files"`.
+  Verified against the live API on the day of the announcement; the library
+  sends all of them regardless.
+- **2026-08-23** `mulaw` announced as added for a third time, and still rejected
+  by the gateway. See below.
+- **2026-08-21** HTTP/2 on the public edge, with HTTP/1.1 still reusable. No
+  client change needed.
 - **2026-08-21** Relay URLs accept `ws://host:80/path` alongside
   `wss://host:443/path`, and webhook delivery accepts `http://`. Plaintext no
   longer needs an operator opt-in. The canonical form now also requires a
@@ -72,13 +219,20 @@ Nothing released yet. The package is `"private": true` and every version below
   catching it.
 - **2026-08-20** `websocket_relay.failed` gained a stable `reason` enum
   (`session_codec_unsupported`, `destination_unreachable`, `tls_failed`,
-  `handshake_rejected`, `relay_precondition_failed`). Typed as optional: the
-  published webhook page still documents the older shape.
+  `handshake_rejected`, `relay_precondition_failed`). Typed as optional, and
+  that turned out to be right: seven live `websocket_relay.failed` events
+  captured on 2026-08-25 carry `error` and `http_status` and **no `reason` at
+  all**, five days after the announcement. The published webhook page also still
+  documents the older shape. Treat the field as absent until you see it.
 - **2026-08-20** Finite PCM WAV playback starts without reading the whole file
   first, so `playback.started` can arrive sooner on large or slow sources.
-- **2026-08-20** `mulaw` is typed but not usable. The changelog and the Formats
-  page announced it; the gateway rejects it during body validation. Still true
-  on 2026-08-21, and the Formats page now labels it "coming soon". Kept in the
-  union so that enabling it later is not a breaking change.
+- **2026-08-19 / 08-21 / 08-23** `mulaw` was typed but not usable. Announced as
+  available, walked back to "coming soon", then announced as added again. The
+  gateway rejected it on all three days, verified each time. It was kept in the
+  union so that enabling it later would not be a breaking change, which is
+  exactly what happened on 08-25. Still the single best reason in this file to
+  probe the live API rather than trust the changelog - and now cuts both ways,
+  since the OpenAPI is currently wrong about `sample_rate` in the other
+  direction.
 
 [Unreleased]: https://github.com/abaye123/telekesher-voice/commits/main

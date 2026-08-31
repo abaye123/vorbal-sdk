@@ -8,10 +8,14 @@ Three facts, and everything else follows from them:
 
 ---
 
-## Playback is a pull, not a push
+## Playback is usually a pull
 
-There is no upload step and no media library. You give the gateway a URL and it
-fetches the file itself.
+There is no media library. For finite audio you give the gateway URLs and it
+fetches the files itself. **WAV and MP3 are both accepted** since 2026-08-30;
+before that it was WAV only.
+
+Since the same date there is also a push path, for audio you generate rather than
+host. It is covered below under "The gap: text to a URL".
 
 ```ts
 await call.play([
@@ -45,8 +49,10 @@ A stream is **not** validated up front. The command is accepted and any failure
 arrives later as `playback.failed`. Silence with no error means you should be
 looking at the event stream.
 
-In practice most internet radio is MP3 or AAC, which the platform does not
-decode. A stream that is the right shape can still be the wrong codec, and the
+`type: 'stream'` means a hosted live AAC stream specifically. It used to be the
+mechanism for generated audio as well; that role moved to `type: 'push'` on
+2026-08-30, and a `stream` request carrying a `media_format` is now rejected
+outright. A stream that is the right shape can still be the wrong codec, and the
 only symptom is that nothing plays.
 
 A stream never ends on its own, so `play()` (which waits for the end) is the
@@ -218,26 +224,56 @@ it passes.
 
 ---
 
-## Relay audio is a different world
+## WebSocket audio is a different world
 
-The WebSocket relay does not use WAV at all. It carries raw 20 ms frames with no
-header, in `pcm_s16le` at 8000, 16000 or 24000 Hz, chosen independently per
-direction.
+The WebSocket session does not use WAV at all. It carries raw audio bytes with no
+header, in `pcm_s16le` at any multiple of 8 kHz from 8 kHz to 192 kHz, or `mulaw`
+at 8000 Hz.
 
-`mulaw` at 8000 is listed as coming soon, for drop-in Twilio Media Streams
-compatibility, and **the gateway still rejects it** as of 2026-08-21. The type
-union includes it so that enabling it later is not a breaking change, but do not
-build on it yet.
+The two directions are configured **separately and independently**, from the
+session's point of view:
 
-The URL is `wss://host:443/path`, or since 2026-08-21 `ws://host:80/path`: the
-default port stated explicitly, a non-empty path, no query string.
+- `media_format.from_session` - audio the platform sends you
+- `media_format.to_session` - audio you send the platform
 
-Text frames are not part of the contract: sending one closes the connection with
-code 1003.
+Both are required, and a mixed pair is legal: `pcm_s16le` at 16 kHz coming out
+and `mulaw` at 8 kHz going in is accepted. mu-law changes how a sample is
+represented, not how many there are, so a mu-law direction is always exactly
+8 kHz.
 
-While a relay is attached to a session you **cannot play a file into that
-session**. To do both, put the call and a standalone WebSocket session in a room
-and use room playback.
+`mulaw` was announced as available three times and rejected at body validation
+each of those days; it was **accepted for the first time on 2026-08-25**. If you
+build the request yourself, `sample_rate` must be an integer - the published
+OpenAPI types the mu-law rate as the string `"8000"`, which the gateway rejects
+with `field must be a number`.
+
+Message sizes are bounded. A PCM16 message may carry at most **64 KiB** and must
+contain whole 16-bit samples; a `to_session` mu-law message may carry at most
+**32 KiB**, so that its PCM16 expansion still fits inside the same bound.
+
+The URL takes `ws://` or `wss://`, any port from 1 to 65535, and a non-empty
+path. No query string. Two options are worth knowing: `start_muted`, and
+`connection_headers`, a header map the platform sends when it opens the
+connection - the natural place to put your own authentication or a correlation
+id. The platform owns `User-Agent`, `Origin`, `Host`, `Connection`, `Upgrade`,
+`Sec-WebSocket-*`, `Content-Length`, `Transfer-Encoding`, `Proxy-*`, `Forwarded`,
+`X-Forwarded-*`, `X-Real-IP` and `CF-Connecting-IP`.
+
+Raw audio is the whole protocol. There are no JSON envelopes, no base64, and no
+Twilio-style control messages, in either direction. A text frame that is not a
+platform-reserved control **closes the connection with code 1003**, which makes
+a well-meant JSON hello a silent connection killer.
+
+To play a file to a caller and carry their audio over a WebSocket at the same
+time, put the call and a standalone WebSocket session in a room and use room
+playback. That is now the only route, because the seven sidecar relay endpoints
+answer `404 No route matches this path` - see [Pitfalls](../pitfalls.md).
+Standalone WebSocket sessions are unaffected.
+
+One thing the API will not tell you: a session's `state` reaching `answered`
+does **not** mean the platform reached your server. A session pointed at a host
+with no WebSocket server at all reports the same `answered`. Only
+`websocket.connected` and `websocket.failed` distinguish them.
 
 ---
 

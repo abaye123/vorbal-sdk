@@ -92,8 +92,8 @@ The `aud` check matters: verification keys are shared across the cluster, so a
 valid delivery addressed to another application would otherwise pass.
 
 **Correlation and retries.** `Operation-Id` on every command, `Idempotency-Key`
-on every mutation with byte-identical retries, and `429` handling that honours
-the platform's `retry_after`.
+on every mutation with byte-identical retries, and `429`/`529` handling that
+honours the platform's `Retry-After` header.
 
 **Sharp edges, encoded in the types.**
 
@@ -101,10 +101,17 @@ the platform's `retry_after`.
 |---|---|
 | `seek_ms` is relative, and zero jumps forward one second | Only `seekForward()` / `seekBack()`; zero is rejected |
 | A new playback replaces the active one | No stop-first dance; documented on the method |
-| Relay audio profiles | `pcm_s16le` at 8/16/24 kHz, as a union. `mulaw` is typed but the gateway rejects it |
+| Relay audio profiles | A union: `pcm_s16le` at any multiple of 8 kHz up to 192 kHz, or `mulaw` at 8 kHz |
 | Two different volume scales | `MemberVolume` (1-9) and room playback volume (0-200) are separate |
-| Relay URL must be `wss://host:443/path` | Checked locally, before the platform rejects it |
+| The relay URL rules moved twice in three days | Only the scheme, the query string and a non-empty path are checked, because every extra local rule can rot into a false rejection |
+| The seven sidecar-relay routes now return 404 | `VoiceRouteNotFoundError` separates a withdrawn route from an expired session |
 | DTMF collection is single-shot | `gather()` owns the retry loop the platform expects of you |
+| The error body renamed `error` to `message` | Read in that order with a fallback, so an error still says what went wrong |
+| A malformed auth header is a `400`, not a `401` | `invalid_authorization_header` is routed to `VoiceAuthError` by code, ahead of the status |
+| `GET /v1/sessions` returns ids that `404` | `list()` splits the addressable rows from the shadow rows, so the default path always resolves |
+| Push playback rejects the sample rate the spec documents | `PUSH_SAMPLE_RATES` is integers, and only 8/16/24/48 kHz |
+| The two WebSocket directions are configured separately | `from_session` and `to_session` are both required, and may differ |
+| A charge timeout must never be retried | `charge()` sends `maxRetries: 0`, because the first attempt consumes the card reference |
 
 ---
 
@@ -120,7 +127,7 @@ try {
   await voice.rooms.addMember(roomId, sessionUuid)
 } catch (error) {
   if (error instanceof VoiceRoomFullError) {
-    // A count cap, not a rate limit: there is no retry_after. Free a slot.
+    // A count cap, not a rate limit: there is no Retry-After. Free a slot.
   } else if (error instanceof VoiceRateLimitError) {
     await sleep(error.retryAfter * 1000)
   }

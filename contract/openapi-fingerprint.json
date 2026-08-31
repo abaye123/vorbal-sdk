@@ -51,18 +51,13 @@
       ],
       "body": null
     },
-    "DELETE /v1/sessions/{uuid}/websocket-relay": {
-      "operationId": "deleteWebSocketRelay",
-      "params": [
-        "header:Authorization*",
-        "header:Idempotency-Key",
-        "header:Operation-Id",
-        "path:uuid*"
-      ],
+    "GET /.well-known/webhook-public-keys": {
+      "operationId": "getWebhookPublicKeys",
+      "params": [],
       "body": null
     },
-    "GET /api/v1/app/webhook": {
-      "operationId": "getWebhookConfiguration",
+    "GET /api/v1/app": {
+      "operationId": "getApplicationConfiguration",
       "params": [
         "header:Authorization*"
       ],
@@ -112,6 +107,21 @@
       "params": [],
       "body": null
     },
+    "GET /v1/messages": {
+      "operationId": "listMessages",
+      "params": [
+        "header:Authorization*"
+      ],
+      "body": null
+    },
+    "GET /v1/messages/{message_uuid}": {
+      "operationId": "getMessageStatus",
+      "params": [
+        "header:Authorization*",
+        "path:message_uuid*"
+      ],
+      "body": null
+    },
     "GET /v1/sessions": {
       "operationId": "listSessions",
       "params": [
@@ -129,9 +139,39 @@
       "operationId": "getSessionDetails",
       "params": [
         "header:Authorization*",
+        "path:uuid*",
         "path:uuid*"
       ],
       "body": null
+    },
+    "GET /v1/sessions/{uuid}/recordings": {
+      "operationId": "listSessionRecordings",
+      "params": [
+        "header:Authorization*",
+        "path:uuid*"
+      ],
+      "body": null
+    },
+    "GET /v1/sessions/{uuid}/recordings/{recording_uuid}": {
+      "operationId": "getSessionRecording",
+      "params": [
+        "header:Authorization*",
+        "path:recording_uuid*",
+        "path:uuid*"
+      ],
+      "body": null
+    },
+    "PATCH /api/v1/app": {
+      "operationId": "updateApplicationConfiguration",
+      "params": [
+        "header:Authorization*"
+      ],
+      "body": {
+        "required": [],
+        "fields": {
+          "webhook_url": "string|null"
+        }
+      }
     },
     "POST /api/v1/rooms": {
       "operationId": "createRoom",
@@ -141,7 +181,9 @@
       ],
       "body": {
         "required": [],
-        "fields": {}
+        "fields": {
+          "voice_activity_events": "boolean"
+        }
       }
     },
     "POST /api/v1/rooms/{room_id}/members": {
@@ -186,6 +228,7 @@
         "variants": [
           {
             "required": [
+              "type",
               "urls"
             ],
             "fields": {
@@ -289,6 +332,44 @@
         }
       }
     },
+    "POST /v1/media-streams/{operation_uuid}/source": {
+      "operationId": "uploadPlaybackAudio",
+      "params": [
+        "header:Authorization*",
+        "path:operation_uuid*"
+      ],
+      "body": null
+    },
+    "POST /v1/messages": {
+      "operationId": "createMessage",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key*"
+      ],
+      "body": {
+        "required": [
+          "channel",
+          "content",
+          "from",
+          "to"
+        ],
+        "fields": {
+          "channel": "string[sms]",
+          "content": {
+            "required": [
+              "text",
+              "type"
+            ],
+            "fields": {
+              "text": "string",
+              "type": "string[text]"
+            }
+          },
+          "from": "string",
+          "to": "string"
+        }
+      }
+    },
     "POST /v1/sessions:connectWebsocket": {
       "operationId": "createSession",
       "params": [
@@ -323,6 +404,16 @@
                           "sample_rate"
                         ],
                         "fields": {
+                          "encoding": "string[mulaw]",
+                          "sample_rate": "string[8000]"
+                        }
+                      },
+                      {
+                        "required": [
+                          "encoding",
+                          "sample_rate"
+                        ],
+                        "fields": {
                           "encoding": "string[pcm_s16le]",
                           "sample_rate": "integer"
                         }
@@ -331,6 +422,16 @@
                   },
                   "to_session": {
                     "variants": [
+                      {
+                        "required": [
+                          "encoding",
+                          "sample_rate"
+                        ],
+                        "fields": {
+                          "encoding": "string[mulaw]",
+                          "sample_rate": "string[8000]"
+                        }
+                      },
                       {
                         "required": [
                           "encoding",
@@ -386,6 +487,16 @@
         "fields": {}
       }
     },
+    "POST /v1/sessions/{uuid}/cancel": {
+      "operationId": "cancelOutgoingCall",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:uuid*"
+      ],
+      "body": null
+    },
     "POST /v1/sessions/{uuid}/dtmf/collect": {
       "operationId": "playPromptAndCollectDTMFDigits",
       "params": [
@@ -395,7 +506,13 @@
         "path:uuid*"
       ],
       "body": {
-        "required": [],
+        "required": [
+          "between_digits_timeout_ms",
+          "first_digit_timeout_ms",
+          "max_digits",
+          "min_digits",
+          "terminators"
+        ],
         "fields": {
           "between_digits_timeout_ms": "integer",
           "first_digit_timeout_ms": "integer",
@@ -435,6 +552,7 @@
                 {
                   "required": [
                     "digit",
+                    "duration_ms",
                     "type"
                   ],
                   "fields": {
@@ -455,6 +573,89 @@
                 }
               ]
             }
+          }
+        }
+      }
+    },
+    "POST /v1/sessions/{uuid}/payment/card/collect": {
+      "operationId": "collectSecurePaymentCard",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:uuid*"
+      ],
+      "body": {
+        "required": [
+          "between_digits_timeout_ms",
+          "first_digit_timeout_ms",
+          "terminators"
+        ],
+        "fields": {
+          "between_digits_timeout_ms": "integer",
+          "first_digit_timeout_ms": "integer",
+          "prompt_files": {
+            "array": "string"
+          },
+          "terminators": {
+            "array": "string[#,*]"
+          }
+        }
+      }
+    },
+    "POST /v1/sessions/{uuid}/payment/charges": {
+      "operationId": "createSecurePaymentCharge",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key*",
+        "header:Operation-Id",
+        "path:uuid*"
+      ],
+      "body": {
+        "required": [
+          "amount",
+          "card_uuid",
+          "currency",
+          "cvv_uuid",
+          "exp_month",
+          "exp_year",
+          "provider",
+          "terminal_number"
+        ],
+        "fields": {
+          "amount": "integer",
+          "card_uuid": "string",
+          "currency": "string[ils]",
+          "cvv_uuid": "string",
+          "exp_month": "integer",
+          "exp_year": "integer",
+          "provider": "string[nedarim]",
+          "terminal_number": "string"
+        }
+      }
+    },
+    "POST /v1/sessions/{uuid}/payment/cvv/collect": {
+      "operationId": "collectSecurePaymentCVV",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:uuid*"
+      ],
+      "body": {
+        "required": [
+          "between_digits_timeout_ms",
+          "first_digit_timeout_ms",
+          "terminators"
+        ],
+        "fields": {
+          "between_digits_timeout_ms": "integer",
+          "first_digit_timeout_ms": "integer",
+          "prompt_files": {
+            "array": "string"
+          },
+          "terminators": {
+            "array": "string[#,*]"
           }
         }
       }
@@ -493,6 +694,39 @@
               "urls": {
                 "array": "string"
               }
+            }
+          },
+          {
+            "required": [
+              "media_format",
+              "type"
+            ],
+            "fields": {
+              "media_format": {
+                "variants": [
+                  {
+                    "required": [
+                      "encoding",
+                      "sample_rate"
+                    ],
+                    "fields": {
+                      "encoding": "string[pcm_s16le]",
+                      "sample_rate": "string[16000,24000,48000,8000]"
+                    }
+                  },
+                  {
+                    "required": [
+                      "encoding",
+                      "sample_rate"
+                    ],
+                    "fields": {
+                      "encoding": "string[mulaw]",
+                      "sample_rate": "string[8000]"
+                    }
+                  }
+                ]
+              },
+              "type": "string[push]"
             }
           },
           {
@@ -572,20 +806,7 @@
         "fields": {}
       }
     },
-    "POST /v1/sessions/{uuid}/recording/mask": {
-      "operationId": "maskRecording",
-      "params": [
-        "header:Authorization*",
-        "header:Idempotency-Key",
-        "header:Operation-Id",
-        "path:uuid*"
-      ],
-      "body": {
-        "required": [],
-        "fields": {}
-      }
-    },
-    "POST /v1/sessions/{uuid}/recording/start": {
+    "POST /v1/sessions/{uuid}/recordings": {
       "operationId": "startRecording",
       "params": [
         "header:Authorization*",
@@ -594,9 +815,16 @@
         "path:uuid*"
       ],
       "body": {
-        "required": [],
+        "required": [
+          "channels",
+          "direction"
+        ],
         "fields": {
+          "channels": "string[mono,stereo]",
+          "direction": "string[both,session_in,session_out]",
           "enable_voice_activity_events": "boolean",
+          "include_gaps": "boolean",
+          "start_only_after_answer": "boolean",
           "voice_activity_config": {
             "required": [
               "sensitivity",
@@ -612,12 +840,13 @@
         }
       }
     },
-    "POST /v1/sessions/{uuid}/recording/stop": {
-      "operationId": "stopRecording",
+    "POST /v1/sessions/{uuid}/recordings/{recording_uuid}/mask": {
+      "operationId": "maskRecording",
       "params": [
         "header:Authorization*",
         "header:Idempotency-Key",
         "header:Operation-Id",
+        "path:recording_uuid*",
         "path:uuid*"
       ],
       "body": {
@@ -625,8 +854,36 @@
         "fields": {}
       }
     },
-    "POST /v1/sessions/{uuid}/recording/unmask": {
+    "POST /v1/sessions/{uuid}/recordings/{recording_uuid}/stop": {
+      "operationId": "stopRecording",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:recording_uuid*",
+        "path:uuid*"
+      ],
+      "body": {
+        "required": [],
+        "fields": {}
+      }
+    },
+    "POST /v1/sessions/{uuid}/recordings/{recording_uuid}/unmask": {
       "operationId": "unmaskRecording",
+      "params": [
+        "header:Authorization*",
+        "header:Idempotency-Key",
+        "header:Operation-Id",
+        "path:recording_uuid*",
+        "path:uuid*"
+      ],
+      "body": {
+        "required": [],
+        "fields": {}
+      }
+    },
+    "POST /v1/sessions/{uuid}/reject": {
+      "operationId": "rejectIncomingCall",
       "params": [
         "header:Authorization*",
         "header:Idempotency-Key",
@@ -634,8 +891,12 @@
         "path:uuid*"
       ],
       "body": {
-        "required": [],
-        "fields": {}
+        "required": [
+          "reason"
+        ],
+        "fields": {
+          "reason": "string[busy,invalid_number,number_not_found,rejected,timeout]"
+        }
       }
     },
     "POST /v1/sessions/{uuid}/room/mute": {
@@ -667,6 +928,7 @@
       "params": [
         "header:Authorization*",
         "header:Idempotency-Key",
+        "header:Operation-Id",
         "path:uuid*"
       ],
       "body": {
@@ -675,151 +937,8 @@
           "volume"
         ],
         "fields": {
-          "direction": "string[both,in,out]",
+          "direction": "string[both,from_member,to_member]",
           "volume": "integer"
-        }
-      }
-    },
-    "POST /v1/sessions/{uuid}/websocket-relay": {
-      "operationId": "createWebSocketRelay",
-      "params": [
-        "header:Authorization*",
-        "header:Idempotency-Key",
-        "header:Operation-Id",
-        "path:uuid*"
-      ],
-      "body": {
-        "required": [
-          "media_format",
-          "url"
-        ],
-        "fields": {
-          "connection_headers": "object",
-          "media_format": {
-            "required": [
-              "from_session",
-              "to_session"
-            ],
-            "fields": {
-              "from_session": {
-                "variants": [
-                  {
-                    "required": [
-                      "encoding",
-                      "sample_rate"
-                    ],
-                    "fields": {
-                      "encoding": "string[pcm_s16le]",
-                      "sample_rate": "integer"
-                    }
-                  }
-                ]
-              },
-              "to_session": {
-                "variants": [
-                  {
-                    "required": [
-                      "encoding",
-                      "sample_rate"
-                    ],
-                    "fields": {
-                      "encoding": "string[pcm_s16le]",
-                      "sample_rate": "integer"
-                    }
-                  }
-                ]
-              }
-            }
-          },
-          "start_muted": "boolean",
-          "url": "string"
-        }
-      }
-    },
-    "POST /v1/sessions/{uuid}/websocket-relay/flush": {
-      "operationId": "flushWebSocketRelay",
-      "params": [
-        "header:Authorization*",
-        "header:Idempotency-Key",
-        "header:Operation-Id",
-        "path:uuid*"
-      ],
-      "body": {
-        "required": [],
-        "fields": {}
-      }
-    },
-    "POST /v1/sessions/{uuid}/websocket-relay/mute": {
-      "operationId": "muteWebSocketRelay",
-      "params": [
-        "header:Authorization*",
-        "header:Idempotency-Key",
-        "header:Operation-Id",
-        "path:uuid*"
-      ],
-      "body": {
-        "required": [
-          "leg"
-        ],
-        "fields": {
-          "leg": "string[all,backend,user]"
-        }
-      }
-    },
-    "POST /v1/sessions/{uuid}/websocket-relay/pause": {
-      "operationId": "pauseWebSocketRelay",
-      "params": [
-        "header:Authorization*",
-        "header:Idempotency-Key",
-        "header:Operation-Id",
-        "path:uuid*"
-      ],
-      "body": {
-        "required": [],
-        "fields": {}
-      }
-    },
-    "POST /v1/sessions/{uuid}/websocket-relay/resume": {
-      "operationId": "resumeWebSocketRelay",
-      "params": [
-        "header:Authorization*",
-        "header:Idempotency-Key",
-        "header:Operation-Id",
-        "path:uuid*"
-      ],
-      "body": {
-        "required": [],
-        "fields": {}
-      }
-    },
-    "POST /v1/sessions/{uuid}/websocket-relay/unmute": {
-      "operationId": "unmuteWebSocketRelay",
-      "params": [
-        "header:Authorization*",
-        "header:Idempotency-Key",
-        "header:Operation-Id",
-        "path:uuid*"
-      ],
-      "body": {
-        "required": [
-          "leg"
-        ],
-        "fields": {
-          "leg": "string[all,backend,user]"
-        }
-      }
-    },
-    "PUT /api/v1/app/webhook": {
-      "operationId": "updateWebhookConfiguration",
-      "params": [
-        "header:Authorization*"
-      ],
-      "body": {
-        "required": [
-          "webhook_url"
-        ],
-        "fields": {
-          "webhook_url": "string|null"
         }
       }
     }

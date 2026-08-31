@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { VoiceTimeoutError } from './errors.js'
 import type { EventOf, VoiceEvent, VoiceEventName } from './webhooks/events.js'
+import { eventNameAliases } from './webhooks/events.js'
 import { operationIdOf, roomIdOf, sessionUuidOf } from './webhooks/normalise.js'
 
 /**
@@ -288,18 +289,35 @@ export class EventRouter {
   }
 
   #deliver(event: VoiceEvent): void {
+    /**
+     * Both spellings of a renamed event, so that subscribing to one of them is
+     * enough.
+     *
+     * The WebSocket events were renamed from `websocket_relay.*` to
+     * `websocket.*` on 2026-08-24, and deliveries are retried, so an event
+     * emitted before the rename can still land here today. Matching on the set
+     * of aliases rather than on the single literal name means a listener does
+     * not have to register both spellings to be safe, and - unlike rewriting
+     * the name on the way in - the event a listener receives is still exactly
+     * what the platform sent.
+     */
+    const names = eventNameAliases(event.event) as VoiceEventName[]
+
     // Settling a waiter removes it, and a listener it wakes may register a new
     // wait. Iterating a snapshot keeps this delivery to the waiters that were
     // already outstanding when it arrived, so the copy is deliberate.
     // oxlint-disable-next-line unicorn/no-useless-spread
     for (const waiter of [...this.#waiters]) {
       if (!matches(event, waiter.options)) continue
-      const rejected = (waiter.options.rejectOn ?? []).includes(event.event as VoiceEventName)
-      const resolved = waiter.options.resolveOn.includes(event.event as VoiceEventName)
+      const rejectOn = waiter.options.rejectOn ?? []
+      const rejected = names.some((name) => rejectOn.includes(name))
+      const resolved = names.some((name) => waiter.options.resolveOn.includes(name))
       if (rejected || resolved) waiter.settle(event, rejected)
     }
 
-    for (const listener of this.#listeners.get(event.event) ?? []) safely(listener, event)
+    for (const name of names) {
+      for (const listener of this.#listeners.get(name) ?? []) safely(listener, event)
+    }
     for (const listener of this.#listeners.get('*') ?? []) safely(listener, event)
   }
 }

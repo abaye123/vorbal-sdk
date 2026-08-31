@@ -1,25 +1,44 @@
 import type { Transport, RequestOptions } from './http.js'
-import { VoiceValidationError } from './errors.js'
+import { errorFromResponse, VoiceValidationError } from './errors.js'
+import type { VoiceErrorBody } from './errors.js'
 import type {
+  AppConfiguration,
+  ChargeOptions,
   CollectOptions,
   CommandAck,
+  CreateRoomOptions,
   DialAck,
   DialOptions,
   DtmfSequenceItem,
+  DtmfTerminator,
+  IngestTarget,
   ListSessionsQuery,
   MemberVolume,
+  MessageUuid,
   OperationId,
+  PaymentCollectOptions,
   PlaybackSource,
+  PushMediaFormat,
+  PushPlaybackAck,
+  RecordingChannels,
+  RecordingDirection,
   RecordingOptions,
+  RecordingStartAck,
+  RecordingUuid,
+  RelayMediaFormat,
   RelayOptions,
+  RejectReason,
   RoomId,
   RoomMember,
   RoomPlaybackVolume,
   RoomStatus,
   RoomSummary,
+  SendMessageOptions,
   SessionDetails,
+  SessionRecording,
   SessionSummary,
   SessionUuid,
+  SmsMessage,
   VolumeDirection,
 } from './types.js'
 
@@ -29,7 +48,31 @@ export interface CommandOptions extends Pick<
   'operationId' | 'idempotencyKey' | 'timeoutMs'
 > {}
 
+/**
+ * The same options, minus the ability to switch the idempotency key off.
+ *
+ * Two endpoints - sending a message and charging a card - make
+ * `Idempotency-Key` mandatory, and both of them can cost real money if a retry
+ * is replayed without one. The transport always generates a key, so the only
+ * way to end up without one is to pass `null` deliberately; forbidding that at
+ * the type level makes the mistake unrepresentable rather than diagnosable.
+ *
+ * It is worth being unrepresentable because the platform's diagnosis is wrong:
+ * omitting the header answers
+ * `400 Idempotency-Key contains invalid characters or exceeds maximum length`,
+ * which sends you looking at a key that was never sent.
+ */
+export interface IdempotentCommandOptions extends Omit<CommandOptions, 'idempotencyKey'> {
+  idempotencyKey?: string
+}
+
 const cmd = (options?: CommandOptions): RequestOptions => ({ ...options })
+
+/** A bare RFC 4122 v4, with no node prefix in front of it. */
+const BARE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** A node-prefixed session id, capturing the UUID the platform sometimes reports alone. */
+const PREFIXED_UUID = /^.+-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i
 
 // ------------------------------------------------------------------ sessions
 
@@ -39,8 +82,30 @@ export class SessionsResource {
   /**
    * Historical query. A result set above the system ceiling is rejected before
    * `limit` is applied, so narrow with filters rather than a smaller limit.
+   *
+   * **WebSocket sessions are listed twice, and half of those ids do not work.**
+   * Observed on 2026-08-31: five standalone sessions came back as ten rows, one
+   * carrying the node-prefixed id the create call returned and reporting
+   * `answered`, one carrying the bare UUID with the prefix stripped and
+   * reporting `connecting`. Only the prefixed id is addressable - fetching or
+   * hanging up the bare one answers `404 Session not found`. It is stable, not
+   * a race: the pairs survived a minute of polling every fifteen seconds. It is
+   * the same lost-node-prefix defect this library already tolerates in failure
+   * webhooks, surfacing in a plain read.
+   *
+   * So `sessions` is deduplicated: where a bare row is the tail of a prefixed
+   * one, only the prefixed row survives, because it is the only one a caller
+   * can do anything with, and its state is the accurate one. Left alone, the
+   * obvious loop - list, then act on each row - would 404 on every second
+   * entry, and counting the rows would report double the calls in progress.
+   *
+   * Nothing is thrown away silently: the shadow rows are returned as
+   * `unaddressable`, so the collapse is visible and you can see the platform's
+   * disagreement with itself if you want to. A bare row with no prefixed
+   * partner is left in `sessions` untouched, since it is then the only record
+   * of that session that exists.
    */
-  async list(query: ListSessionsQuery = {}): Promise<{ sessions: SessionSummary[]; hasMore: boolean }> {
+  async list(query: ListSessionsQuery = {}): Promise<ListSessionsResult> {
     const raw = await this.t.request<{ sessions: any[]; has_more: boolean }>('GET', '/v1/sessions', {
       query: {
         limit: query.limit,
@@ -51,10 +116,21 @@ export class SessionsResource {
         created_before: query.createdBefore,
       },
     })
-    return {
-      sessions: (raw.sessions ?? []).map(toSessionSummary),
-      hasMore: Boolean(raw.has_more),
+    const all = (raw.sessions ?? []).map(toSessionSummary)
+    const shadowed = new Set(
+      all
+        .map((session) => PREFIXED_UUID.exec(session.sessionUuid)?.[1]?.toLowerCase())
+        .filter(Boolean) as string[],
+    )
+
+    const sessions: SessionSummary[] = []
+    const unaddressable: SessionSummary[] = []
+    for (const session of all) {
+      const isShadow = BARE_UUID.test(session.sessionUuid) && shadowed.has(session.sessionUuid.toLowerCase())
+      ;(isShadow ? unaddressable : sessions).push(session)
     }
+
+    return { sessions, unaddressable, hasMore: Boolean(raw.has_more) }
   }
 
   async get(uuid: SessionUuid): Promise<SessionDetails> {
@@ -81,9 +157,52 @@ export class SessionsResource {
       .then(toAck)
   }
 
-  /** Hang up. Termination is reported by the deferred `session.ended` webhook. */
+  /**
+   * Hang up.
+   *
+   * Admission only: a resolved promise means the platform accepted the request,
+   * not that the call is over. Termination is reported by the deferred
+   * `session.ended` webhook, and until it arrives the session can still appear
+   * in {@link list} - five standalone sessions deleted on 2026-08-31 answered
+   * `202 in_progress` and were still listed as `answered` a minute later. Use
+   * `Call.hangup()`, which resolves on the terminal event, when you need to
+   * know the call has actually ended.
+   */
   hangup(uuid: SessionUuid, options?: CommandOptions): Promise<CommandAck> {
     return this.t.request<any>('DELETE', `/v1/sessions/${encodeURIComponent(uuid)}`, cmd(options)).then(toAck)
+  }
+
+  /**
+   * Refuse an inbound call **without answering it**.
+   *
+   * The difference from `hangup()` is what the caller experiences and what they
+   * are billed. Answering and hanging up connects the call: the caller pays for
+   * it and hears silence. Rejecting maps `reason` onto a SIP response, so they
+   * get a busy tone or a "number not in service" from their own carrier, and no
+   * call is ever connected.
+   *
+   * Only valid before answer. Added 2026-08-30.
+   */
+  reject(uuid: SessionUuid, reason: RejectReason, options?: CommandOptions): Promise<CommandAck> {
+    return this.t
+      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/reject`, {
+        ...cmd(options),
+        body: { reason },
+      })
+      .then(toAck)
+  }
+
+  /**
+   * Stop an outbound call that is still dialling.
+   *
+   * The counterpart to {@link reject}: that one refuses a call coming in, this
+   * one gives up on one going out before the far end answers. Takes no body.
+   * Added 2026-08-30.
+   */
+  cancel(uuid: SessionUuid, options?: CommandOptions): Promise<CommandAck> {
+    return this.t
+      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/cancel`, cmd(options))
+      .then(toAck)
   }
 
   /**
@@ -113,9 +232,16 @@ export class SessionsResource {
    * join rooms and accepts the ordinary session commands. To attach your server
    * to one existing call instead, create a sidecar relay.
    *
-   * The session starts `connecting` and becomes `answered` once your server
-   * accepts the connection. Its life is bound to that socket: when the socket
-   * closes, the session ends.
+   * Its life is bound to that socket: when the socket closes, the session ends.
+   *
+   * **The reported state does not tell you whether the connection succeeded.**
+   * A session created against `wss://example.com/ws`, where no WebSocket server
+   * exists at all, reports exactly the same `answered` as one pointed at a
+   * working server; verified 2026-08-31. The state is optimistic, so the only
+   * evidence of a real connection is the `websocket.connected` webhook, and the
+   * only evidence of failure is `websocket.failed`. Note also that
+   * `websocket.connected` takes the place of `session.answered` here, which is
+   * never emitted for these sessions.
    */
   async connectWebsocket(
     options: StandaloneWebsocketOptions,
@@ -147,10 +273,67 @@ export class SessionsResource {
   }
 }
 
-/** Same audio and URL rules as a sidecar relay, minus the session to attach to. */
-export interface StandaloneWebsocketOptions extends Omit<RelayOptions, 'url'> {
-  /** Canonical `wss://host:443/path`, explicit port, no query string. */
+export interface ListSessionsResult {
+  /** Every session, each under the id the platform will actually accept. */
+  sessions: SessionSummary[]
+  /**
+   * Rows the platform returned under a stripped id that duplicate a session
+   * already in `sessions`. Kept so the collapse is inspectable; acting on one
+   * of these ids answers 404.
+   */
+  unaddressable: SessionSummary[]
+  hasMore: boolean
+}
+
+/**
+ * How to open a standalone WebSocket session.
+ *
+ * This used to be declared as `Omit<RelayOptions, 'url'>`, on the theory that
+ * the two endpoints took the same body. They no longer do, and inheriting from
+ * a type that describes a route which has answered 404 since 2026-08-25 only
+ * hid that. The fields are spelled out here instead, so this type can follow
+ * the endpoint it actually describes.
+ *
+ * On the wire everything below is nested under `websocket`, and the whole body
+ * is wrapped as `{type: 'websocket', websocket: {...}}`.
+ *
+ * Protocol rules the signature cannot express, worth knowing before you write
+ * the server:
+ *  - Binary frames only, raw audio, no envelope. No JSON, no base64, no
+ *    Twilio-style control messages. A text frame that is not a platform
+ *    control closes the connection with code 1003.
+ *  - A PCM16 message is at most 64 KiB and must contain whole 16-bit samples.
+ *  - A mulaw message going `to_session` is at most 32 KiB, so that its PCM16
+ *    expansion still fits inside the 64 KiB bound.
+ */
+export interface StandaloneWebsocketOptions {
+  /** `ws://` or `wss://`, any port from 1 to 65535, a non-empty path, no query string. */
   url: string
+  /**
+   * Chosen per direction and independently: a mixed pair is fine, and
+   * `from_session` pcm_s16le at 16 kHz with `to_session` mulaw at 8 kHz was
+   * verified accepted on 2026-08-31.
+   *
+   * The old flat `media_format: {encoding, sample_rate}` is gone and is
+   * rejected with `400 The "websocket.media_format.encoding" field is not
+   * allowed`. That change was never announced in the changelog; it was found by
+   * probing on 2026-08-31.
+   */
+  mediaFormat: RelayMediaFormat
+  /**
+   * Headers sent when the platform opens the connection, intended for
+   * authenticating yourself to your own server.
+   *
+   * The platform owns, and rejects, `User-Agent`, `Origin`, `Host`,
+   * `Connection`, `Upgrade`, `Sec-WebSocket-*`, `Content-Length`,
+   * `Transfer-Encoding`, `Proxy-*`, `Forwarded`, `X-Forwarded-*`, `X-Real-IP`
+   * and `CF-Connecting-IP`. They are not validated here on purpose: the list is
+   * the platform's to change, and a client library that enforced a stale copy
+   * of it would reject headers that work.
+   */
+  connectionHeaders?: Record<string, string>
+  /** Hold the session's audio back until the socket unmutes it. */
+  startMuted?: boolean
 }
 
 function toSessionSummary(raw: any): SessionSummary {
@@ -210,6 +393,81 @@ export class PlaybackResource {
       .then(toAck)
   }
 
+  /**
+   * Ask for somewhere to push audio you generate yourself.
+   *
+   * Splitting this out from {@link play} is not a stylistic choice: `push` is
+   * the one playback command whose response carries more than an
+   * acknowledgement. It answers with an {@link IngestTarget}, and a caller who
+   * threw that away would have started a playback that can never receive any
+   * audio. Reach for {@link pushAudio} unless you want to own the upload.
+   *
+   * `mediaFormat.sampleRate` is sent as an **integer**. The published OpenAPI
+   * types it as a string enum here and the gateway rejects the string with
+   * `400 The request body is invalid`; verified 2026-08-31.
+   */
+  async push(
+    uuid: SessionUuid,
+    mediaFormat: PushMediaFormat,
+    options?: CommandOptions,
+  ): Promise<PushPlaybackAck> {
+    const raw = await this.t.request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/playback/play`, {
+      ...cmd(options),
+      body: {
+        type: 'push',
+        media_format: { encoding: mediaFormat.encoding, sample_rate: mediaFormat.sampleRate },
+      },
+    })
+    const ack = toAck(raw) as PushPlaybackAck
+    if (!raw.ingest?.url) {
+      throw new VoiceValidationError('Push playback was accepted without an ingest target', {
+        method: 'POST',
+        path: `/v1/sessions/${uuid}/playback/play`,
+        status: 0,
+        body: raw,
+      })
+    }
+    ack.ingest = {
+      url: raw.ingest.url,
+      method: raw.ingest.method ?? 'POST',
+      headers: raw.ingest.headers ?? { 'Content-Type': 'application/octet-stream' },
+      expiresAt: raw.ingest.expires_at,
+    }
+    return ack
+  }
+
+  /**
+   * Start a push playback and stream the audio into it.
+   *
+   * Accepts a whole buffer, or anything async-iterable that yields chunks -
+   * which includes a Node `Readable`, so an ffmpeg or TTS process can be piped
+   * straight in without being buffered first.
+   *
+   * Exactly one unframed stream is sent and the body is closed at EOF; the
+   * platform reads it as a single continuous take. `ingest.expiresAt` bounds
+   * when the request may be *opened*, not how long it may run, so a long
+   * generation that has already started is safe.
+   *
+   * **Why `credentials` is here.** The ingest leg is the only request in the
+   * whole API that is not JSON, and the shared {@link Transport} serialises
+   * every body it is given. Rather than route binary through something that
+   * would corrupt it, this method makes its own request - and the ingest target
+   * is scoped to the operation, not signed in place of your credentials, so the
+   * platform still requires the ordinary `Authorization` header on it. This is
+   * the one place in the library where you re-state the pair you gave the
+   * client. It goes away the day the transport grows a binary path.
+   */
+  async pushAudio(
+    uuid: SessionUuid,
+    audio: PushAudioBody,
+    options: PushAudioOptions,
+  ): Promise<PushPlaybackAck> {
+    const { credentials, mediaFormat, fetch: fetchImpl, signal, ...request } = options
+    const ack = await this.push(uuid, mediaFormat, request)
+    await uploadPushedAudio(ack.ingest, audio, { credentials, fetch: fetchImpl, signal })
+    return ack
+  }
+
   pause(uuid: SessionUuid, options?: CommandOptions): Promise<CommandAck> {
     return this.#control(uuid, 'pause', options)
   }
@@ -265,7 +523,120 @@ function assertNonZero(ms: number): number {
   return ms
 }
 
+/**
+ * Audio to push: a whole buffer, or chunks as they are produced.
+ *
+ * A Node `Readable` satisfies the async-iterable arm, which is why there is no
+ * separate variant for it and no `node:stream` import in this file.
+ */
+export type PushAudioBody = Uint8Array | AsyncIterable<Uint8Array>
+
+/** The same pair given to the client. See {@link PlaybackResource.pushAudio}. */
+export interface PushCredentials {
+  appUuid: string
+  apiKey: string
+}
+
+export interface PushAudioOptions extends CommandOptions {
+  mediaFormat: PushMediaFormat
+  credentials: PushCredentials
+  /** Swap in for tests or a proxy. Defaults to global `fetch`. */
+  fetch?: typeof fetch
+  /** Abandons the upload. The playback itself is stopped through `stop()`. */
+  signal?: AbortSignal
+}
+
+/**
+ * Sends raw bytes to an ingest target.
+ *
+ * Exported separately from {@link PlaybackResource.pushAudio} so that a caller
+ * who wants to keep the two halves apart - admit the playback now, produce the
+ * audio somewhere else later - can still hand off the target rather than
+ * reimplementing the upload rules.
+ *
+ * A `204` means the whole body was accepted. It does not mean the caller heard
+ * anything: playback completion is reported by webhook, as always.
+ */
+export async function uploadPushedAudio(
+  ingest: IngestTarget,
+  audio: PushAudioBody,
+  options: { credentials: PushCredentials; fetch?: typeof fetch; signal?: AbortSignal },
+): Promise<void> {
+  const doFetch = options.fetch ?? globalThis.fetch
+  const init: Record<string, unknown> = {
+    method: ingest.method,
+    headers: {
+      ...ingest.headers,
+      Authorization: `Bearer ${options.credentials.appUuid}:${options.credentials.apiKey}`,
+    },
+    body: audio instanceof Uint8Array ? audio : toByteStream(audio),
+    // Required by Node's fetch whenever the body is a stream, and absent from
+    // the standard init type, which is why this object is built loosely.
+    duplex: 'half',
+  }
+  if (options.signal) init.signal = options.signal
+
+  const response = await doFetch(ingest.url, init as Parameters<typeof fetch>[1])
+
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => null)) as VoiceErrorBody | null
+    throw errorFromResponse({
+      method: 'POST',
+      path: new URL(ingest.url).pathname,
+      status: response.status,
+      body: payload,
+      traceparent: response.headers.get('traceparent'),
+      operationId: null,
+    })
+  }
+}
+
+/**
+ * Adapts chunks onto a web stream, pulling one at a time.
+ *
+ * Pulling rather than pushing matters for generated audio: it keeps the
+ * producer in step with what the socket has actually taken, instead of letting
+ * a fast generator build an unbounded buffer in memory.
+ */
+function toByteStream(chunks: AsyncIterable<Uint8Array>): ReadableStream<Uint8Array> {
+  const iterator = chunks[Symbol.asyncIterator]()
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const next = await iterator.next()
+      if (next.done) controller.close()
+      else controller.enqueue(next.value)
+    },
+    async cancel(reason) {
+      await iterator.return?.(reason)
+    },
+  })
+}
+
 // ---------------------------------------------------------------------- DTMF
+
+/**
+ * The values the platform applies when a collection parameter is omitted.
+ *
+ * Kept here as one named constant rather than scattered `??` literals, because
+ * they are the platform's choices and not ours: if it publishes different ones,
+ * this is the single place to change.
+ */
+export const COLLECT_DEFAULTS = {
+  minDigits: 1,
+  maxDigits: 10,
+  firstDigitTimeoutMs: 5000,
+  betweenDigitsTimeoutMs: 2000,
+  terminators: ['#'],
+} satisfies {
+  minDigits: number
+  maxDigits: number
+  firstDigitTimeoutMs: number
+  betweenDigitsTimeoutMs: number
+  terminators: DtmfTerminator[]
+}
+
+/** The platform's own default press length, sent explicitly. */
+export const DEFAULT_KEY_DURATION_MS = 250
 
 export class DtmfResource {
   constructor(private readonly t: Transport) {}
@@ -291,12 +662,23 @@ export class DtmfResource {
     }
     const body: Record<string, unknown> = {}
     if (options.promptFiles?.length) body.prompt_files = options.promptFiles
-    if (options.minDigits !== undefined) body.min_digits = options.minDigits
-    if (options.maxDigits !== undefined) body.max_digits = options.maxDigits
-    if (options.firstDigitTimeoutMs !== undefined) body.first_digit_timeout_ms = options.firstDigitTimeoutMs
-    if (options.betweenDigitsTimeoutMs !== undefined)
-      body.between_digits_timeout_ms = options.betweenDigitsTimeoutMs
-    if (options.terminators?.length) body.terminators = options.terminators
+    /**
+     * Every collection parameter is sent explicitly, using {@link COLLECT_DEFAULTS}
+     * when the caller omitted it.
+     *
+     * The platform announced on 2026-08-23 that it will stop supplying defaults
+     * for non-boolean fields, and that an omitted one becomes a `400`. The
+     * values below are the ones it applies today, so sending them changes
+     * nothing now and keeps working the day the change lands. The alternative
+     * is every collection in every integration breaking at once.
+     */
+    body.min_digits = options.minDigits ?? COLLECT_DEFAULTS.minDigits
+    body.max_digits = options.maxDigits ?? COLLECT_DEFAULTS.maxDigits
+    body.first_digit_timeout_ms = options.firstDigitTimeoutMs ?? COLLECT_DEFAULTS.firstDigitTimeoutMs
+    body.between_digits_timeout_ms = options.betweenDigitsTimeoutMs ?? COLLECT_DEFAULTS.betweenDigitsTimeoutMs
+    // An explicit empty array disables terminators, so `?? []` would be wrong:
+    // only an absent value may be replaced, never one the caller chose.
+    body.terminators = options.terminators ?? COLLECT_DEFAULTS.terminators
     if (options.regex) body.validation = { regex: options.regex }
 
     return this.t
@@ -327,7 +709,8 @@ export class DtmfResource {
           ? {
               type: 'key',
               digit: item.digit,
-              ...(item.durationMs !== undefined ? { duration_ms: item.durationMs } : {}),
+              // Explicit for the same reason as the collect parameters above.
+              duration_ms: item.durationMs ?? DEFAULT_KEY_DURATION_MS,
             }
           : { type: 'wait', duration_ms: item.durationMs },
       ),
@@ -346,23 +729,62 @@ export class DtmfResource {
 
 // ----------------------------------------------------------------- recording
 
+/**
+ * The values sent for the two fields the platform made mandatory.
+ *
+ * Kept as one named constant for the same reason as {@link COLLECT_DEFAULTS}:
+ * they are not this library's preferences, they are the behaviour the endpoint
+ * had before `channels` and `direction` existed - one mixed mono file. Sending
+ * them explicitly means an application that upgrades gets the recordings it
+ * already had rather than a `400`, and there is one place to change if the
+ * platform picks different ones.
+ */
+export const RECORDING_DEFAULTS = {
+  channels: 'mono',
+  direction: 'both',
+} satisfies { channels: RecordingChannels; direction: RecordingDirection }
+
+/**
+ * Session recordings.
+ *
+ * Reshaped on 2026-08-30, when a recording stopped being a property of the
+ * session and became a resource with an id. Every route moved:
+ * `recording/start` is now `recordings`, and stop, mask and unmask hang off
+ * `recordings/{recording_uuid}`. The old paths are gone and answer 404.
+ *
+ * The practical consequence is that {@link start} hands back a
+ * `recordingUuid` which every later command needs. `Call.record()` closes over
+ * it for you; at this level you keep it yourself.
+ */
 export class RecordingResource {
   constructor(private readonly t: Transport) {}
 
   /**
-   * Begin recording. `recording.became_available` then carries a `pullUrl` for
-   * the whole recording so far and a `liveUrl` for a live tail. Both are signed
-   * and expire, by default 24 hours after the event.
+   * Begin recording.
+   *
+   * `recording.became_available` then carries a `mediaUrl` for the whole
+   * recording so far and a `liveUrl` for a live tail. Both are signed and
+   * expire, by default 24 hours after the event. That field was `pullUrl` until
+   * 2026-08-29 and was renamed with no compatibility alias.
    */
   async start(
     uuid: SessionUuid,
     options: RecordingOptions = {},
     request?: CommandOptions,
-  ): Promise<CommandAck> {
+  ): Promise<RecordingStartAck> {
     if (options.voiceActivity && !options.enableVoiceActivityEvents) {
       throw new TypeError('start(): voiceActivity requires enableVoiceActivityEvents to be true')
     }
-    const body: Record<string, unknown> = {}
+    const body: Record<string, unknown> = {
+      // Required since 2026-08-30: omitting `channels` answers
+      // `400 The "channels" field is required`.
+      channels: options.channels ?? RECORDING_DEFAULTS.channels,
+      direction: options.direction ?? RECORDING_DEFAULTS.direction,
+    }
+    if (options.includeGaps !== undefined) body.include_gaps = options.includeGaps
+    if (options.startOnlyAfterAnswer !== undefined) {
+      body.start_only_after_answer = options.startOnlyAfterAnswer
+    }
     if (options.enableVoiceActivityEvents) {
       body.enable_voice_activity_events = true
       const vad = options.voiceActivity ?? { sensitivity: 50, speechDurationMs: 200, silenceDurationMs: 1000 }
@@ -372,34 +794,79 @@ export class RecordingResource {
         silence_duration_ms: vad.silenceDurationMs,
       }
     }
-    return this.t
-      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/recording/start`, {
-        ...cmd(request),
-        body,
-      })
-      .then(toAck)
+    const raw = await this.t.request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/recordings`, {
+      ...cmd(request),
+      body,
+    })
+    return { ...toAck(raw), recordingUuid: raw.recording_uuid }
   }
 
-  stop(uuid: SessionUuid, options?: CommandOptions): Promise<CommandAck> {
-    return this.#control(uuid, 'stop', options)
+  /** Every recording the session has, in progress or finished. */
+  async list(uuid: SessionUuid): Promise<SessionRecording[]> {
+    const raw = await this.t.request<any>('GET', `/v1/sessions/${encodeURIComponent(uuid)}/recordings`)
+    return (raw.recordings ?? []).map(toSessionRecording)
+  }
+
+  /**
+   * One recording.
+   *
+   * The published response schema for this route is the list envelope, which is
+   * a copy-paste of the collection route rather than a description of what it
+   * returns. Both shapes are unwrapped here so that whichever one the gateway
+   * sends, the caller gets a recording.
+   */
+  async get(uuid: SessionUuid, recordingUuid: RecordingUuid): Promise<SessionRecording> {
+    const raw = await this.t.request<any>(
+      'GET',
+      `/v1/sessions/${encodeURIComponent(uuid)}/recordings/${encodeURIComponent(recordingUuid)}`,
+    )
+    return toSessionRecording(Array.isArray(raw.recordings) ? raw.recordings[0] : raw)
+  }
+
+  stop(uuid: SessionUuid, recordingUuid: RecordingUuid, options?: CommandOptions): Promise<CommandAck> {
+    return this.#control(uuid, recordingUuid, 'stop', options)
   }
 
   /**
    * Stop writing audio into the recording without ending it, for example while
    * a card number is read aloud. Requires an active recording, otherwise 409.
+   *
+   * For card and CVV digits specifically, prefer the payment collection
+   * endpoints: they keep the digits out of the audio path altogether rather
+   * than relying on this being called in time.
    */
-  mask(uuid: SessionUuid, options?: CommandOptions): Promise<CommandAck> {
-    return this.#control(uuid, 'mask', options)
+  mask(uuid: SessionUuid, recordingUuid: RecordingUuid, options?: CommandOptions): Promise<CommandAck> {
+    return this.#control(uuid, recordingUuid, 'mask', options)
   }
 
-  unmask(uuid: SessionUuid, options?: CommandOptions): Promise<CommandAck> {
-    return this.#control(uuid, 'unmask', options)
+  unmask(uuid: SessionUuid, recordingUuid: RecordingUuid, options?: CommandOptions): Promise<CommandAck> {
+    return this.#control(uuid, recordingUuid, 'unmask', options)
   }
 
-  #control(uuid: SessionUuid, action: string, options?: CommandOptions): Promise<CommandAck> {
+  #control(
+    uuid: SessionUuid,
+    recordingUuid: RecordingUuid,
+    action: string,
+    options?: CommandOptions,
+  ): Promise<CommandAck> {
     return this.t
-      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/recording/${action}`, cmd(options))
+      .request<any>(
+        'POST',
+        `/v1/sessions/${encodeURIComponent(uuid)}/recordings/${encodeURIComponent(recordingUuid)}/${action}`,
+        cmd(options),
+      )
       .then(toAck)
+  }
+}
+
+function toSessionRecording(raw: any): SessionRecording {
+  return {
+    recordingUuid: raw?.recording_uuid,
+    status: raw?.status,
+    channels: raw?.channels,
+    direction: raw?.direction,
+    includeGaps: Boolean(raw?.include_gaps),
+    createdAt: raw?.created_at,
   }
 }
 
@@ -420,10 +887,24 @@ export class RoomsResource {
     }
   }
 
-  /** Rejected with 403 when the per-app room cap is reached. That is a count cap, not a rate limit. */
-  async create(options?: CommandOptions): Promise<{ roomId: RoomId }> {
-    const raw = await this.t.request<any>('POST', '/api/v1/rooms', { ...cmd(options), body: {} })
-    return { roomId: raw.room_id }
+  /**
+   * Rejected with 403 when the per-app room cap is reached. That is a count
+   * cap, not a rate limit, so retrying will not clear it; read
+   * `limits.maxRooms` from the app configuration to know what it is.
+   *
+   * `voiceActivityEvents` can only be chosen here. A room created without it
+   * never emits `room.member.voice_activity_changed`, and there is no way to
+   * turn it on later.
+   */
+  async create(
+    roomOptions: CreateRoomOptions = {},
+    options?: CommandOptions,
+  ): Promise<{ roomId: RoomId; voiceActivityEvents: boolean }> {
+    const raw = await this.t.request<any>('POST', '/api/v1/rooms', {
+      ...cmd(options),
+      body: roomOptions.voiceActivityEvents ? { voice_activity_events: true } : {},
+    })
+    return { roomId: raw.room_id, voiceActivityEvents: Boolean(raw.voice_activity_events) }
   }
 
   async get(roomId: RoomId): Promise<RoomStatus> {
@@ -436,6 +917,7 @@ export class RoomsResource {
       playbackUrls: raw.playback_urls ?? [],
       playbackOperationUuid: raw.playback_operation_uuid,
       playbackVolume: raw.playback_volume,
+      voiceActivityEvents: Boolean(raw.voice_activity_events),
     }
   }
 
@@ -510,13 +992,42 @@ export class RoomsResource {
     )
   }
 
-  /** Member volume is 1 to 9, where 5 is unchanged. Distinct from room playback volume. */
+  /**
+   * Member volume is 1 to 9, where 5 is unchanged. Distinct from room playback
+   * volume, which is 0 to 200 on a different route.
+   *
+   * Both arguments are checked here rather than left to the gateway, because
+   * both changed recently and both fail in ways that read as something else.
+   * `direction` was `in`/`out` until 2026-08-30; passing the old value from
+   * untyped JavaScript gets a 400 that does not say a rename happened. And the
+   * published OpenAPI still advertises 0 to 200 for `volume` on this route, so
+   * a caller who trusts the spec sends 150 and is told, correctly but
+   * confusingly, that the maximum is 9.
+   *
+   * Since 2026-08-30 the outcome arrives as exactly one terminal webhook:
+   * `room.member.volume_changed` or `room.member.volume_change_failed`.
+   */
   setMemberVolume(
     sessionUuid: SessionUuid,
     volume: MemberVolume,
     direction: VolumeDirection = 'both',
     options?: CommandOptions,
   ) {
+    const path = `/v1/sessions/${sessionUuid}/room/volume`
+    if (!Number.isInteger(volume) || volume < 1 || volume > 9) {
+      throw new VoiceValidationError(
+        `Member volume must be an integer between 1 and 9, received ${String(volume)}. ` +
+          'The 0-to-200 scale in the published spec belongs to room playback volume, not to this route.',
+        { method: 'POST', path, status: 0, body: null },
+      )
+    }
+    if (direction !== 'both' && direction !== 'from_member' && direction !== 'to_member') {
+      throw new VoiceValidationError(
+        `Volume direction must be one of to_member, from_member, both, received ${String(direction)}. ` +
+          "The 'in' and 'out' values were renamed on 2026-08-30: 'in' is now 'from_member' and 'out' is 'to_member'.",
+        { method: 'POST', path, status: 0, body: null },
+      )
+    }
     return this.t.request<any>('POST', `/v1/sessions/${encodeURIComponent(sessionUuid)}/room/volume`, {
       ...cmd(options),
       body: { volume, direction },
@@ -636,6 +1147,30 @@ export interface PlayFilesLooping {
 
 // ------------------------------------------------------------ websocket relay
 
+/**
+ * The sidecar relay: a live audio connection alongside an existing call.
+ *
+ * **Every route in this class currently answers `404 No route matches this
+ * path`**, verified against the live API on 2026-08-25. All seven were removed
+ * from the published OpenAPI between 2026-08-23 and 2026-08-25, with no
+ * changelog entry, while the prose documentation still describes them in full.
+ * They have not moved: `/api/v1/...`, `websocket_relay`, `/relay` and a
+ * `:attachWebsocket` verb form were all probed and none exists.
+ *
+ * The methods are kept, and kept working, because the removal looks like a
+ * deployment regression rather than a decision: nothing announced it and the
+ * documentation was not updated. Deleting them would turn a platform outage
+ * into a breaking change in this library, and would have to be reverted when
+ * the routes come back.
+ *
+ * Failures surface as {@link VoiceRouteNotFoundError}, which is distinguishable
+ * from an expired session, so a caller can tell "this feature is gone" from
+ * "this call is over" and stop retrying.
+ *
+ * Until then the standalone session, {@link SessionsResource.connectWebsocket},
+ * is unaffected. To carry audio for a live call, put that call and a standalone
+ * WebSocket session in a room.
+ */
 export class RelayResource {
   constructor(private readonly t: Transport) {}
 
@@ -645,6 +1180,8 @@ export class RelayResource {
    * One relay per session: creating a second returns 409. While a relay is
    * attached you cannot play a file into the same session; put the call and a
    * standalone WebSocket session in a room and use room playback instead.
+   *
+   * Withdrawn from the deployment as of 2026-08-25; see {@link RelayResource}.
    */
   async create(uuid: SessionUuid, options: RelayOptions, request?: CommandOptions): Promise<CommandAck> {
     assertCanonicalWss(options.url)
@@ -707,20 +1244,21 @@ export class RelayResource {
 /**
  * Rejects a relay URL the gateway is going to reject anyway.
  *
- * The canonical forms are `wss://host:443/path` and `ws://host:80/path`: the
- * default port stated explicitly, a non-empty path, and no query string.
- * Checking locally turns a confusing server-side rejection into an immediate
- * error naming the rule that was broken.
+ * Two rules survive: the scheme must be `ws:` or `wss:`, and the path must be
+ * non-empty. There must also be no query string; per-connection data belongs in
+ * `connectionHeaders`.
  *
- * `ws://` was added on 2026-08-21, alongside `http://` for webhook delivery.
- * Plaintext no longer needs an operator flag. It is accepted here because the
+ * The port is deliberately **not** constrained. Until 2026-08-23 only the
+ * scheme's default was allowed and it had to be written out, so this function
+ * enforced that. Any TCP port from 1 to 65535 is now accepted, and a client
+ * library that still insisted on 443 would reject working URLs - the worst
+ * thing a validator can do. The lesson is worth keeping: check only what the
+ * platform actually refuses, because every extra rule here is one that can rot.
+ *
+ * `ws://` was added on 2026-08-21, alongside `http://` for webhook delivery,
+ * and plaintext no longer needs an operator flag. It is accepted because the
  * platform accepts it, but `wss://` remains the right choice across any network
  * you do not control: the relay carries live call audio.
- *
- * The check is deliberately permissive where the documentation is vague. A
- * client library that rejects something the gateway would have accepted blocks
- * a working integration for no reason, which is worse than passing a doubtful
- * URL through and letting the platform answer.
  */
 function assertCanonicalWss(url: string): void {
   let parsed: URL
@@ -730,51 +1268,269 @@ function assertCanonicalWss(url: string): void {
     throw new TypeError(`Relay URL is not a valid URL: ${url}`)
   }
 
-  const port = parsed.protocol === 'wss:' ? '443' : parsed.protocol === 'ws:' ? '80' : null
-  if (!port) {
+  if (parsed.protocol !== 'wss:' && parsed.protocol !== 'ws:') {
     throw new TypeError(`Relay URL must use the wss:// or ws:// scheme, received ${parsed.protocol}//`)
   }
   if (parsed.search) {
     throw new TypeError('Relay URL must not carry a query string; use connectionHeaders instead')
   }
   if (!parsed.pathname || parsed.pathname === '/') {
-    // The platform documents a non-empty path. Whether a bare `/` counts is not
-    // stated, and it cannot be probed without a live session, so it is treated
-    // as missing: a named path is what every documented example shows.
-    throw new TypeError('Relay URL must include a path, as wss://host:443/path')
+    throw new TypeError('Relay URL must include a path, as wss://host/path')
+  }
+}
+
+// --------------------------------------------------------------------- SMS
+
+/**
+ * Outbound SMS.
+ *
+ * Sending requires an entry in the app's `smsIdentities`, which is provisioning
+ * state rather than anything a client can arrange: an app with none gets a 403
+ * on every send however well-formed the request is. Read
+ * {@link AppResource.get} first if you want to fail early with a clear reason.
+ */
+export class MessagesResource {
+  constructor(private readonly t: Transport) {}
+
+  /**
+   * Queue a message.
+   *
+   * `from` must be one of the app's `smsIdentities`; anything else answers
+   * `403 SMS identity is not permitted for this application`, which surfaces
+   * here as a {@link VoiceForbiddenError}. That list is provisioning state, so
+   * an app with none cannot send at all no matter what it passes.
+   *
+   * `Idempotency-Key` is required by this endpoint rather than optional, which
+   * is why {@link IdempotentCommandOptions} does not let you switch it off. The
+   * transport supplies one for every mutation, so there is nothing to do.
+   *
+   * The response only confirms that the platform took the message. Whether it
+   * reached anybody arrives later as `message.queued`, then `message.sent`, and
+   * finally `message.delivery_status`.
+   */
+  async send(message: SendMessageOptions, options?: IdempotentCommandOptions): Promise<SmsMessage> {
+    const raw = await this.t.request<any>('POST', '/v1/messages', {
+      ...cmd(options),
+      body: {
+        channel: 'sms',
+        from: message.from,
+        to: message.to,
+        content: { type: 'text', text: message.text },
+      },
+    })
+    return toSmsMessage(raw)
+  }
+
+  /** The latest known state. The right way to reconcile after a missed webhook. */
+  async get(messageUuid: MessageUuid): Promise<SmsMessage> {
+    const raw = await this.t.request<any>('GET', `/v1/messages/${encodeURIComponent(messageUuid)}`)
+    return toSmsMessage(raw)
+  }
+
+  async list(): Promise<SmsMessage[]> {
+    const raw = await this.t.request<any>('GET', '/v1/messages')
+    return (raw.messages ?? []).map(toSmsMessage)
+  }
+}
+
+function toSmsMessage(raw: any): SmsMessage {
+  return {
+    messageUuid: raw.message_uuid,
+    channel: raw.channel,
+    direction: raw.direction,
+    from: raw.from,
+    to: raw.to,
+    text: raw.content?.text,
+    sendingStatus: raw.sending_status,
+    deliveryStatus: raw.delivery_status,
+    createdAt: raw.created_at,
+    updatedAt: raw.updated_at,
+  }
+}
+
+// ----------------------------------------------------------------- payments
+
+/**
+ * Card payments taken from the caller's keypad.
+ *
+ * **This class never handles card data.** The digits are collected inside the
+ * platform's trusted path and are never sent to your server, never returned by
+ * any method here, and never placed in a path or query string. What comes back
+ * is an opaque `card_...`/`cvv_...` reference plus safe display values such as
+ * the last four digits. Nothing in this library logs a request body, and there
+ * is deliberately no method that would accept a PAN, an expiry read from a
+ * caller, or a CVV: if you find yourself holding those, the flow has gone
+ * wrong.
+ *
+ * The rules that matter and are invisible from the signatures:
+ *  - A charge's first provider attempt **atomically consumes** both references.
+ *    They are single-use: a second charge needs a fresh collection of each.
+ *  - An unused reference expires no later than an hour after collection, and
+ *    usually sooner, when the session is cleaned up.
+ *  - A charge is only possible while the session is still connected, and an
+ *    accepted charge always reports a terminal outcome even if the session ends
+ *    first. Deduplicate `payment.charge.completed` by `operation_uuid`.
+ *  - Secure collection and room membership are mutually exclusive: starting a
+ *    collection for a session that is in a room answers 409.
+ *
+ * Added 2026-08-31.
+ */
+export class PaymentsResource {
+  constructor(private readonly t: Transport) {}
+
+  /**
+   * Collect a card number: 12 to 19 digits, Luhn-checked inside the platform.
+   *
+   * A rejection is reported as a sanitised outcome such as
+   * `reason: "luhn_check_failed"` on `payment.card.collected`, without the
+   * digits that failed. Fails with 409 if the session is a room member.
+   */
+  collectCard(
+    uuid: SessionUuid,
+    options: PaymentCollectOptions,
+    request?: CommandOptions,
+  ): Promise<CommandAck> {
+    return this.#collect(uuid, 'card', options, request)
+  }
+
+  /** Collect a CVV: exactly three digits. Fails with 409 if the session is a room member. */
+  collectCvv(
+    uuid: SessionUuid,
+    options: PaymentCollectOptions,
+    request?: CommandOptions,
+  ): Promise<CommandAck> {
+    return this.#collect(uuid, 'cvv', options, request)
+  }
+
+  #collect(
+    uuid: SessionUuid,
+    kind: 'card' | 'cvv',
+    options: PaymentCollectOptions,
+    request?: CommandOptions,
+  ): Promise<CommandAck> {
+    const body: Record<string, unknown> = {
+      first_digit_timeout_ms: options.firstDigitTimeoutMs,
+      between_digits_timeout_ms: options.betweenDigitsTimeoutMs,
+      terminators: options.terminators,
+    }
+    if (options.promptFiles?.length) body.prompt_files = options.promptFiles
+    return this.t
+      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/payment/${kind}/collect`, {
+        ...cmd(request),
+        body,
+      })
+      .then(toAck)
   }
 
   /**
-   * The port has to be checked against the original string, not the parsed URL.
+   * Charge a collected card.
    *
-   * 443 and 80 are the default ports for `wss:` and `ws:`, and the WHATWG URL
-   * parser strips a default port during normalisation, so `parsed.port` is
-   * empty even when the input said it explicitly. Trusting it would reject
-   * every canonical URL.
+   * **This call is never retried automatically, and that is deliberate.** The
+   * transport retries a timeout or a 5xx like any other request; here that
+   * would be wrong. A charge that times out is reported as `indeterminate` with
+   * `retryable: false` precisely because the first provider attempt may already
+   * have consumed the references and taken the money - so a transparent retry
+   * could charge the caller twice, or fail confusingly against references that
+   * no longer exist. `maxRetries: 0` is forced below for that reason. If a
+   * charge times out, resolve it from the `payment.charge.completed` webhook
+   * rather than by sending it again.
+   *
+   * `Idempotency-Key` is required by this endpoint, which is why
+   * {@link IdempotentCommandOptions} does not let you switch it off; the
+   * transport supplies one. An unassigned `terminalNumber` answers 403.
    */
-  const explicit = new RegExp(`^${parsed.protocol}//[^/?#]+:${port}(?:[/?#]|$)`, 'i')
-  if (!explicit.test(url)) {
-    throw new TypeError(`Relay URL must state the port explicitly, as ${parsed.protocol}//host:${port}/path`)
+  charge(uuid: SessionUuid, charge: ChargeOptions, options?: IdempotentCommandOptions): Promise<CommandAck> {
+    return this.t
+      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/payment/charges`, {
+        ...cmd(options),
+        maxRetries: 0,
+        body: {
+          card_uuid: charge.cardUuid,
+          cvv_uuid: charge.cvvUuid,
+          exp_month: charge.expMonth,
+          exp_year: charge.expYear,
+          amount: charge.amount,
+          currency: charge.currency,
+          provider: charge.provider,
+          terminal_number: charge.terminalNumber,
+        },
+      })
+      .then(toAck)
   }
 }
 
-// -------------------------------------------------------------- webhook config
+// ------------------------------------------------------------ app configuration
 
-export class WebhookConfigResource {
+/**
+ * The application's own configuration.
+ *
+ * Replaces `WebhookConfigResource`. On 2026-08-27 `GET /api/v1/app/webhook`
+ * became `GET /api/v1/app` and `PUT` became `PATCH`, and the document grew from
+ * a single URL into everything the platform will tell an app about itself:
+ * which numbers it can receive on, which caller IDs and SMS identities it may
+ * present, which events it has blocked and what its room limits are. A resource
+ * named after the webhook field would now be describing one field of seven.
+ *
+ * The old path is gone and answers 404, verified 2026-08-31.
+ */
+export class AppResource {
   constructor(private readonly t: Transport) {}
 
-  async get(): Promise<string | null> {
-    const raw = await this.t.request<any>('GET', '/api/v1/app/webhook')
-    return raw.webhook_url ?? null
+  async get(): Promise<AppConfiguration> {
+    const raw = await this.t.request<any>('GET', '/api/v1/app')
+    return {
+      appUuid: raw.app_uuid,
+      webhookUrl: raw.webhook_url ?? null,
+      blockedWebhookEvents: raw.blocked_webhook_events ?? [],
+      inboundPhoneNumbers: raw.inbound_phone_numbers ?? [],
+      outboundCallerIds: raw.outbound_caller_ids ?? [],
+      smsIdentities: raw.sms_identities ?? [],
+      limits: {
+        maxRooms: raw.limits?.max_rooms,
+        maxMembersPerRoom: raw.limits?.max_members_per_room ?? null,
+      },
+    }
   }
 
-  async set(webhookUrl: string | null, options?: CommandOptions): Promise<string | null> {
-    const raw = await this.t.request<any>('PUT', '/api/v1/app/webhook', {
-      ...cmd(options),
-      body: { webhook_url: webhookUrl },
-    })
-    return raw.webhook_url ?? null
+  /**
+   * Change part of the configuration.
+   *
+   * A genuine PATCH: an omitted field is left alone. `webhookUrl: null` clears
+   * the endpoint, which stops webhook delivery entirely, so it is spelled as an
+   * explicit null rather than reachable by omission.
+   *
+   * The route answers 204 with no body, so there is nothing to return. Call
+   * {@link get} if you want to read back what stuck.
+   */
+  async update(patch: { webhookUrl?: string | null }, options?: CommandOptions): Promise<void> {
+    const body: Record<string, unknown> = {}
+    if ('webhookUrl' in patch) body.webhook_url = patch.webhookUrl
+    await this.t.request<any>('PATCH', '/api/v1/app', { ...cmd(options), body })
+  }
+
+  /** The webhook endpoint alone, for the common case. */
+  async getWebhookUrl(): Promise<string | null> {
+    return (await this.get()).webhookUrl
+  }
+
+  /** Point webhooks somewhere, or pass `null` to stop them. */
+  async setWebhookUrl(webhookUrl: string | null, options?: CommandOptions): Promise<void> {
+    await this.update({ webhookUrl }, options)
   }
 }
+
+/**
+ * The old name for {@link AppResource}.
+ *
+ * An alias rather than a deleted class, because the routes it used to call are
+ * the part that is genuinely gone: an application still holding this name gets
+ * the working endpoints instead of two 404s. Note that `get()` now resolves to
+ * the whole {@link AppConfiguration} rather than a bare URL string, and that
+ * `set()` no longer exists - use `setWebhookUrl()`.
+ *
+ * @deprecated Use {@link AppResource}.
+ */
+export const WebhookConfigResource = AppResource
+export type WebhookConfigResource = AppResource
 
 export type { OperationId }

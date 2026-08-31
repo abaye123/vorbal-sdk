@@ -36,17 +36,21 @@ export function normaliseEvent(raw: Record<string, unknown>, webhookId: string |
 }
 
 /**
- * Relay events were renamed from `websocket.*` to `websocket_relay.*`, but the
- * webhook reference pages still document the old spelling while the changelog
- * and endpoint pages use the new one. Accepting both and reporting the newer
- * name keeps consumers working regardless of which the gateway sends.
+ * These events have been renamed twice, in a full circle: `websocket.*` became
+ * `websocket_relay.*` on 2026-08-19, and went back to `websocket.*` on
+ * 2026-08-24. The current spelling is `websocket.*`, and that is what this
+ * returns.
  *
- * `websocket.message_received` is deliberately not remapped: text framing over
- * the relay was removed outright, so it stays an unknown event if it appears.
+ * The old spelling is still accepted, because a webhook already in flight
+ * during a rename should not arrive as an unknown event. Do not read that
+ * tolerance as a prediction that the name will move again.
+ *
+ * `websocket_relay.message_received` is deliberately not remapped: text framing
+ * was removed outright, so it stays an unknown event if it ever appears.
  */
 export function normaliseEventName(name: string): string {
-  if (name.startsWith('websocket.') && name !== 'websocket.message_received') {
-    return name.replace(/^websocket\./, 'websocket_relay.')
+  if (name.startsWith('websocket_relay.') && name !== 'websocket_relay.message_received') {
+    return name.replace(/^websocket_relay\./, 'websocket.')
   }
   return name
 }
