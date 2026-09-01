@@ -78,7 +78,18 @@ export interface RequestOptions {
   maxRetries?: number
 }
 
-const DEFAULT_BASE_URL = 'https://api.telekesher.dev'
+/**
+ * The platform renamed its host from `api.telekesher.dev` to `api.vorbal.dev`
+ * on 2026-09-01, in the OpenAPI's `servers` block and nowhere else - no
+ * changelog entry, and the prose pages still called the old name canonical.
+ * Both names answered identically on every endpoint checked, including the
+ * webhook public keys, so this is a rename rather than a move.
+ *
+ * The package is still `@telekesher/voice`. That is deliberate: the npm name
+ * and the platform's hostname are separate decisions, and renaming a published
+ * package is a cost paid by every caller.
+ */
+const DEFAULT_BASE_URL = 'https://api.vorbal.dev'
 
 /**
  * The single place every request passes through.

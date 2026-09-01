@@ -1,6 +1,6 @@
 {
   "servers": [
-    "https://api.telekesher.dev"
+    "https://api.vorbal.dev"
   ],
   "security": [
     "bearerAppAuth"

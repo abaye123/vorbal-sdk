@@ -70,7 +70,9 @@ export class WebhookVerifier {
   #inflight: Promise<KeyObject[]> | null = null
 
   constructor(options: VerifierOptions = {}) {
-    this.#baseUrl = (options.baseUrl ?? 'https://api.telekesher.dev').replace(/\/+$/, '')
+    // Renamed from api.telekesher.dev on 2026-09-01; the key set served here
+    // was byte-identical across both hosts when the move was made.
+    this.#baseUrl = (options.baseUrl ?? 'https://api.vorbal.dev').replace(/\/+$/, '')
     this.#maxSkewSeconds = options.maxSkewSeconds ?? 300
     this.#keyTtlMs = options.keyTtlMs ?? 10 * 60 * 1000
     this.#fetch = options.fetch ?? globalThis.fetch

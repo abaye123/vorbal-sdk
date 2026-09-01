@@ -62,6 +62,28 @@ Nothing released yet. The package is `"private": true` and every version below
 
 ### Platform-driven
 
+- **2026-09-01** *Breaking, and unannounced:* the platform renamed its host from
+  `https://api.telekesher.dev` to `https://api.vorbal.dev`. The change appeared
+  in the OpenAPI's `servers` block and nowhere else: no changelog entry, and the
+  hand-written prose pages still called the old name canonical. The spec stopped
+  mentioning the old name entirely.
+
+  `DEFAULT_BASE_URL` and the webhook verifier's key host now point at the new
+  name. Before moving, both hosts were compared on eight endpoints - the
+  application document, the webhook public keys, a not-found session, an unknown
+  route, a validation failure, and the session, message and room lists - and
+  every response was byte-identical, which is what distinguishes a rename from a
+  migration. Both names also resolved to the same address.
+
+  The package is still `@telekesher/voice`. The npm name and the platform's
+  hostname are separate decisions, and renaming a published package is a cost
+  paid by every caller.
+- **2026-09-01** `websocket.connected` is delivered again, 200 ms after the
+  session is created. The changelog dates the outage 2026-08-21 to 08-30 and
+  announced the fix on 08-31, but a live test that day still received nothing;
+  it started working on 09-01. `DELETE /v1/sessions/{uuid}` still returns `202`
+  without ending the session, and `GET /v1/sessions` still returns each
+  WebSocket session twice.
 - **2026-08-31** Secure card payments arrived: `payment/card/collect`,
   `payment/cvv/collect` and `payment/charges`. Collection returns opaque
   `card_<uuid>` / `cvv_<uuid>` references and never the digits, so
