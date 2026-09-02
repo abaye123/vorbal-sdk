@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to `@telekesher/voice` are recorded here.
+All notable changes to `vorbal-sdk` are recorded here.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
@@ -27,7 +27,7 @@ Nothing released yet. The package is `"private": true` and every version below
   check, replay window, deduplication, and the `425 Too Early` lease protocol.
 - Adapters for Express, Fastify and Redis, each behind an optional peer.
 - `AudioSource`, with `UrlAudioSource` in core and `EdgeTtsAudioSource` under
-  `@telekesher/voice/tts`.
+  `vorbal-sdk/tts`.
 - A contract fingerprint plus `npm run check:contract`, so a platform change is
   caught by CI rather than by a caller.
 - Documentation: twelve prose pages in English and Hebrew, a TSDoc-generated API
@@ -62,6 +62,32 @@ Nothing released yet. The package is `"private": true` and every version below
 
 ### Platform-driven
 
+- **2026-09-02** *Breaking:* a secure-payment collection accepts at most **four**
+  `prompt_files`, down from 128. Verified: four is accepted, five is not. DTMF
+  collection was not narrowed with it, so this is a payments-specific cap. The
+  platform's rejection is a bare `The "prompt_files" field is invalid` that never
+  names a number, so `collectCard`/`collectCvv` check the length themselves and
+  say what the limit is.
+- **2026-09-02** *Not followed, deliberately:* the published schema stopped
+  marking `Idempotency-Key` required on `POST .../payment/charges`, and the
+  gateway now accepts a charge without one. This library still always sends it.
+  The key is what stops a retried network failure from charging somebody twice,
+  and an endpoint that moves money is the last place to give a guarantee back.
+- **2026-09-02** *Not followed, deliberately:* the same schema widened `amount`
+  from `integer` to `number`, and the gateway does accept `10.5`. `charge()`
+  refuses a non-integer vorbal-sdkmount. The field counts the smallest
+  unit of the currency - agorot for `ils` - where a fraction cannot be intended
+  and is far more likely to be a units mistake that moves the wrong amount of
+  money. `0` and negatives were already refused by the gateway; fractions are
+  not, which is why the check is here.
+- **2026-09-02** New idempotency keys draw on an application-wide allocation
+  budget: a burst of high-cardinality keys can answer `429` with `Retry-After`.
+  No change needed, the transport already honours the header.
+- **2026-09-02** A session created by `sessions.dial()` now emits
+  `session.created` with `type: "phone_out"`, the originating number in
+  `callerId` and the destination in `did`. Documented on the event, because
+  reading `did` as "our number" is the mistake the pair invites and it is now
+  only true inbound.
 - **2026-09-01** *Breaking, and unannounced:* the platform renamed its host from
   `https://api.telekesher.dev` to `https://api.vorbal.dev`. The change appeared
   in the OpenAPI's `servers` block and nowhere else: no changelog entry, and the
@@ -75,9 +101,10 @@ Nothing released yet. The package is `"private": true` and every version below
   every response was byte-identical, which is what distinguishes a rename from a
   migration. Both names also resolved to the same address.
 
-  The package is still `@telekesher/voice`. The npm name and the platform's
-  hostname are separate decisions, and renaming a published package is a cost
-  paid by every caller.
+  The package was renamed alongside it, from `@telekesher/voice` to
+  `vorbal-sdk`, and the repository with it. That was a separate decision from
+  the hostname: the host moved because the platform moved it, the package
+  because the project chose to follow.
 - **2026-09-01** `websocket.connected` is delivered again, 200 ms after the
   session is created. The changelog dates the outage 2026-08-21 to 08-30 and
   announced the fix on 08-31, but a live test that day still received nothing;
@@ -257,4 +284,4 @@ Nothing released yet. The package is `"private": true` and every version below
   since the OpenAPI is currently wrong about `sample_rate` in the other
   direction.
 
-[Unreleased]: https://github.com/abaye123/telekesher-voice/commits/main
+[Unreleased]: https://github.com/abaye123/vorbal-sdk/commits/main

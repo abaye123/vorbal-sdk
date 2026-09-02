@@ -607,7 +607,7 @@
       "operationId": "createSecurePaymentCharge",
       "params": [
         "header:Authorization*",
-        "header:Idempotency-Key*",
+        "header:Idempotency-Key",
         "header:Operation-Id",
         "path:uuid*"
       ],
@@ -623,7 +623,7 @@
           "terminal_number"
         ],
         "fields": {
-          "amount": "integer",
+          "amount": "number",
           "card_uuid": "string",
           "currency": "string[ils]",
           "cvv_uuid": "string",

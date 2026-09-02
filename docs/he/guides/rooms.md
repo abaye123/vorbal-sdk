@@ -136,7 +136,7 @@ const stop = room.onTalking((sessionUuid, talking) => {
 
 ```ts
 const rec = await room.record()
-// rec.pullUrl, rec.expiresAt
+// rec.mediaUrl, rec.expiresAt
 const ended = await rec.stop()
 ```
 

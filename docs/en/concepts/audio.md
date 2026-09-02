@@ -207,7 +207,7 @@ const rec = await call.record({
   voiceActivity: { sensitivity: 50, speechDurationMs: 300, silenceDurationMs: 2000 },
 })
 
-// rec.pullUrl  - everything recorded so far, fetchable while recording continues
+// rec.mediaUrl  - everything recorded so far, fetchable while recording continues
 // rec.liveUrl  - a live tail that joins at the current position
 // rec.expiresAt
 

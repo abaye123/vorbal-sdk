@@ -44,8 +44,24 @@ export interface EventBase {
 export interface SessionCreatedEvent extends EventBase {
   event: 'session.created'
   sessionUuid: SessionUuid
+  /**
+   * Who the call is from. For an inbound call that is the caller; since
+   * 2026-09-02 an outbound call created by `sessions.dial()` reports the
+   * originating number here, so the field means "the originating end" in both
+   * directions rather than "the far end".
+   */
   callerId: E164
+  /**
+   * The number dialled. Inbound, that is your own DID; outbound, since
+   * 2026-09-02, it is the destination. Reading it as "our number" is the
+   * mistake this pair invites.
+   */
   did: E164
+  /**
+   * Since 2026-09-02 an outbound session is classified `phone_out` on creation
+   * rather than being indistinguishable from an inbound one. Worth branching on
+   * before reading `callerId` and `did`.
+   */
   type: SessionType
 }
 

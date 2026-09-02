@@ -562,7 +562,12 @@ export interface PaymentCollectOptions {
   betweenDigitsTimeoutMs: number
   /** May be empty to disable terminators, but the field itself is required. */
   terminators: DtmfTerminator[]
-  /** WAV or MP3 URLs played before collecting. */
+  /**
+   * WAV or MP3 URLs played before collecting. **At most four**, down from 128
+   * on 2026-09-02. Over the cap the platform answers only
+   * `The "prompt_files" field is invalid`, so the library checks the length
+   * itself and names the number.
+   */
   promptFiles?: string[]
 }
 
@@ -581,6 +586,11 @@ export interface ChargeOptions {
   /**
    * The smallest unit of `currency`, so agorot for `ils`. Nedarim settles whole
    * shekels only, so an `ils` amount that is not divisible by 100 is refused.
+   *
+   * Must be a positive whole number. The published schema widened this from
+   * `integer` to `number` on 2026-09-02 and the gateway does accept `10.5`, but
+   * a fraction of an agora has no meaning, so `charge()` refuses one rather
+   * than passing on what is almost certainly a units mistake.
    */
   amount: number
   currency: PaymentCurrency

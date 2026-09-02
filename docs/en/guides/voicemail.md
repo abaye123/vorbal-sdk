@@ -25,13 +25,13 @@ const rec = await call.record({
 
 const finished = await waitForCallerToFinish(rec, sessionUuid)
 
-await download(finished.pullUrl, `./messages/${finished.recordingUuid}.wav`)
+await download(finished.mediaUrl, `./messages/${finished.recordingUuid}.wav`)
 await call.play([audio('message-saved')])
 await call.hangup()
 ```
 
 `record()` resolves on `recording.became_available`, not on the `202`. That
-matters: by the time it returns, `pullUrl` is guaranteed to be fetchable rather
+matters: by the time it returns, `mediaUrl` is guaranteed to be fetchable rather
 than a URL that exists but is not backed by anything yet.
 
 The handle it returns:
@@ -39,7 +39,7 @@ The handle it returns:
 ```ts
 {
   recordingUuid: string
-  pullUrl: string        // everything so far, fetchable while recording continues
+  mediaUrl: string        // everything so far, fetchable while recording continues
   liveUrl?: string       // a live tail that joins at the current position
   expiresAt: string
   stop(): Promise<RecordingEndedEvent>
@@ -123,7 +123,7 @@ gone as far as you are concerned.
 const finished = await rec.stop()
 
 // Do this now, not on a nightly job
-const response = await fetch(finished.pullUrl)
+const response = await fetch(finished.mediaUrl)
 if (!response.ok) throw new Error(`fetch failed: ${response.status}`)
 await pipeline(response.body!, createWriteStream(path))
 ```
@@ -135,14 +135,14 @@ The format is fixed: **8 kHz mono WAV with both legs mixed**. Not configurable.
 For a voicemail that is exactly right; if you need the caller's leg separate, the
 platform cannot give you that and a relay is the only route.
 
-### `pullUrl` versus `liveUrl`
+### `mediaUrl` versus `liveUrl`
 
 | | Use for |
 |---|---|
-| `pullUrl` | everything recorded so far. Fetchable *during* the recording |
+| `mediaUrl` | everything recorded so far. Fetchable *during* the recording |
 | `liveUrl` | a live tail that joins at the current position, not from the start |
 
-`pullUrl` mid-recording is useful for a supervisor who wants to hear what has
+`mediaUrl` mid-recording is useful for a supervisor who wants to hear what has
 been left so far without waiting. `liveUrl` is for live monitoring, and it is
 optional - do not assume it is present.
 
@@ -154,12 +154,21 @@ Pause writing without ending the recording:
 
 ```ts
 await rec.mask()
-const card = await call.gather({ promptFiles: [audio('card-number')], maxDigits: 16 })
+const pin = await call.gather({ promptFiles: [audio('enter-your-pin')], maxDigits: 4 })
 await rec.unmask()
 ```
 
-This is how you keep card numbers, PINs and identity numbers out of a stored
+This is how you keep PINs, identity numbers and other secrets out of a stored
 recording. The recording continues, the masked interval simply is not written.
+
+> **Do not use this for card numbers.** Masking keeps the digits out of the
+> recording, but `gather()` still delivers them to your server, which puts you
+> inside the scope this API exists to keep you out of. Since 2026-08-31 use
+> `payments.collectCard()` and `payments.collectCvv()`: the digits are collected
+> inside the platform's trusted path and you receive an opaque reference and the
+> last four, never the number. Note that an active secure collection blocks new
+> recordings and `unmask`, answering `409` - which is the constraint working, not
+> a bug.
 
 Prefer this over stopping and restarting: a second recording is a second file
 with a second UUID, and you would have to stitch them together.

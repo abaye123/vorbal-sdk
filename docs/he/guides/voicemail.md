@@ -24,13 +24,13 @@ const rec = await call.record({
 
 const finished = await waitForCallerToFinish(rec, sessionUuid)
 
-await download(finished.pullUrl, `./messages/${finished.recordingUuid}.wav`)
+await download(finished.mediaUrl, `./messages/${finished.recordingUuid}.wav`)
 await call.play([audio('message-saved')])
 await call.hangup()
 ```
 
 `record()` מסתיים על `recording.became_available`, לא על ה-`202`. זה חשוב: ברגע
-שהוא חוזר, מובטח ש-`pullUrl` ניתן למשיכה ולא כתובת שקיימת אבל עוד אין מאחוריה
+שהוא חוזר, מובטח ש-`mediaUrl` ניתן למשיכה ולא כתובת שקיימת אבל עוד אין מאחוריה
 כלום.
 
 הידית שהוא מחזיר:
@@ -38,7 +38,7 @@ await call.hangup()
 ```ts
 {
   recordingUuid: string
-  pullUrl: string        // כל מה שהוקלט עד כה, ניתן למשיכה בזמן שההקלטה נמשכת
+  mediaUrl: string        // כל מה שהוקלט עד כה, ניתן למשיכה בזמן שההקלטה נמשכת
   liveUrl?: string       // זנב חי שמצטרף במיקום הנוכחי
   expiresAt: string
   stop(): Promise<RecordingEndedEvent>
@@ -119,7 +119,7 @@ function waitForCallerToFinish(rec: RecordingHandle, sessionUuid: string) {
 const finished = await rec.stop()
 
 // עכשיו, לא במשימת לילה
-const response = await fetch(finished.pullUrl)
+const response = await fetch(finished.mediaUrl)
 if (!response.ok) throw new Error(`fetch failed: ${response.status}`)
 await pipeline(response.body!, createWriteStream(path))
 ```
@@ -131,14 +131,14 @@ await pipeline(response.body!, createWriteStream(path))
 לתא קולי זה בדיוק נכון; אם אתה צריך את הרגל של המחייג בנפרד, הפלטפורמה לא יכולה
 לתת לך את זה ו-relay הוא המסלול היחיד.
 
-### `pullUrl` מול `liveUrl`
+### `mediaUrl` מול `liveUrl`
 
 | | משמש ל |
 |---|---|
-| `pullUrl` | כל מה שהוקלט עד כה. ניתן למשיכה **תוך כדי** ההקלטה |
+| `mediaUrl` | כל מה שהוקלט עד כה. ניתן למשיכה **תוך כדי** ההקלטה |
 | `liveUrl` | זנב חי שמצטרף במיקום הנוכחי, לא מההתחלה |
 
-`pullUrl` באמצע הקלטה שימושי למפקח שרוצה לשמוע מה נאמר עד כה בלי לחכות.
+`mediaUrl` באמצע הקלטה שימושי למפקח שרוצה לשמוע מה נאמר עד כה בלי לחכות.
 `liveUrl` הוא לניטור חי, והוא אופציונלי - אל תניח שהוא קיים.
 
 ---
@@ -149,12 +149,20 @@ await pipeline(response.body!, createWriteStream(path))
 
 ```ts
 await rec.mask()
-const card = await call.gather({ promptFiles: [audio('card-number')], maxDigits: 16 })
+const pin = await call.gather({ promptFiles: [audio('enter-your-pin')], maxDigits: 4 })
 await rec.unmask()
 ```
 
-ככה שומרים מספרי כרטיס, קודים סודיים ומספרי זהות מחוץ להקלטה שמורה. ההקלטה
+ככה שומרים קודים סודיים, מספרי זהות וסודות אחרים מחוץ להקלטה שמורה. ההקלטה
 ממשיכה, והמקטע המוסתר פשוט לא נכתב.
+
+> **אל תשתמש בזה למספרי כרטיס.** ההסתרה אמנם מוציאה את הספרות מההקלטה, אבל
+> `gather()` עדיין מוסר אותן לשרת שלך, וזה בדיוק מכניס אותך לתחום שה-API הזה
+> נועד להשאיר אותך מחוצה לו. מאז 31.8.2026 יש `payments.collectCard()`
+> ו-`payments.collectCvv()`: הספרות נאספות בתוך המסלול המהימן של הפלטפורמה,
+> ואתה מקבל הפניה אטומה וארבע ספרות אחרונות, לעולם לא את המספר. שים לב שאיסוף
+> מאובטח פעיל חוסם הקלטות חדשות ו-`unmask` ומחזיר `409` - זו האכיפה עובדת, לא
+> תקלה.
 
 עדיף על עצירה והתחלה מחדש: הקלטה שנייה היא קובץ שני עם UUID שני, ותצטרך לתפור
 אותם.

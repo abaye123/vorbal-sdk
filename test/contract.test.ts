@@ -892,6 +892,72 @@ describe('card payments', () => {
     expect(calls[0]!.url).not.toContain('card')
   })
 
+  it('refuses more prompt files than a payment collection accepts', async () => {
+    const { client, calls } = clientThatCaptures()
+    const payments = new PaymentsResource(client.transport)
+    const collect = (count: number) =>
+      payments.collectCard('sess-1', {
+        firstDigitTimeoutMs: 30_000,
+        betweenDigitsTimeoutMs: 5000,
+        terminators: ['#'],
+        promptFiles: Array.from({ length: count }, (_, i) => `https://cdn.test/p${i}.wav`),
+      })
+
+    await expect(collect(4)).resolves.toBeDefined()
+    // The cap fell from 128 to 4 on 2026-09-02, and the platform's own answer
+    // is a bare "The \"prompt_files\" field is invalid" that never says four.
+    await expect(collect(5)).rejects.toThrow(/at most 4 prompt files, got 5/)
+    expect(calls).toHaveLength(1)
+  })
+
+  it('keeps sending an idempotency key on a charge after the platform stopped requiring one', async () => {
+    const { client, calls } = clientThatCaptures()
+    const payments = new PaymentsResource(client.transport)
+    await payments.charge('sess-1', {
+      cardUuid: 'card_1',
+      cvvUuid: 'cvv_1',
+      expMonth: 12,
+      expYear: 2030,
+      amount: 100,
+      currency: 'ils',
+      provider: 'nedarim',
+      terminalNumber: '1234567',
+    })
+
+    // The header stopped being marked required on 2026-09-02. It is what stops
+    // a retried network failure from charging somebody twice, so this library
+    // did not follow the platform down.
+    expect(calls[0]!.headers['Idempotency-Key']).toBeTruthy()
+  })
+
+  it('refuses a charge amount that is not a positive whole number', async () => {
+    const { client, calls } = clientThatCaptures()
+    const payments = new PaymentsResource(client.transport)
+    const charge = (amount: number) =>
+      payments.charge('sess-1', {
+        cardUuid: 'card_1',
+        cvvUuid: 'cvv_1',
+        expMonth: 12,
+        expYear: 2030,
+        amount,
+        currency: 'ils',
+        provider: 'nedarim',
+        terminalNumber: '1234567',
+      })
+
+    /*
+     * The published schema widened `amount` from integer to number on
+     * 2026-09-02 and the gateway does accept 10.5. The field counts agorot, so
+     * a fraction of one cannot be meant; it is a units mistake, and passing it
+     * on would move a different amount of money than the caller intended.
+     */
+    await expect(charge(10.5)).rejects.toThrow(/whole number/)
+    await expect(charge(0)).rejects.toThrow(/whole number/)
+    await expect(charge(-100)).rejects.toThrow(/whole number/)
+    await expect(charge(15_000)).resolves.toBeDefined()
+    expect(calls).toHaveLength(1)
+  })
+
   it('sends every collection parameter the endpoint marks required', async () => {
     const { client, calls } = clientThatCaptures()
     const payments = new PaymentsResource(client.transport)

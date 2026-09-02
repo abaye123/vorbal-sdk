@@ -141,7 +141,7 @@ accumulate listeners for every conference your service has ever hosted.
 
 ```ts
 const rec = await room.record()
-// rec.pullUrl, rec.expiresAt
+// rec.mediaUrl, rec.expiresAt
 const ended = await rec.stop()
 ```
 

@@ -1350,6 +1350,8 @@ function toSmsMessage(raw: any): SmsMessage {
 
 // ----------------------------------------------------------------- payments
 
+const MAX_PAYMENT_PROMPT_FILES = 4
+
 /**
  * Card payments taken from the caller's keypad.
  *
@@ -1376,6 +1378,15 @@ function toSmsMessage(raw: any): SmsMessage {
  * Added 2026-08-31.
  */
 export class PaymentsResource {
+  /**
+   * Prompt files a single payment collection will accept.
+   *
+   * Was 128 until 2026-09-02. DTMF collection was not narrowed with it and
+   * still takes more, so this is a payments-specific limit rather than a
+   * platform-wide one.
+   */
+  static readonly MAX_PROMPT_FILES = MAX_PAYMENT_PROMPT_FILES
+
   constructor(private readonly t: Transport) {}
 
   /**
@@ -1402,7 +1413,9 @@ export class PaymentsResource {
     return this.#collect(uuid, 'cvv', options, request)
   }
 
-  #collect(
+  // `async` so that the length check below rejects rather than throwing
+  // synchronously, which is what every other command in this class does.
+  async #collect(
     uuid: SessionUuid,
     kind: 'card' | 'cvv',
     options: PaymentCollectOptions,
@@ -1413,7 +1426,17 @@ export class PaymentsResource {
       between_digits_timeout_ms: options.betweenDigitsTimeoutMs,
       terminators: options.terminators,
     }
-    if (options.promptFiles?.length) body.prompt_files = options.promptFiles
+    if (options.promptFiles?.length) {
+      // The cap fell from 128 to 4 on 2026-09-02. The platform's own answer is
+      // `The "prompt_files" field is invalid`, which does not say what is wrong
+      // with it, so the number is named here instead.
+      if (options.promptFiles.length > MAX_PAYMENT_PROMPT_FILES) {
+        throw new RangeError(
+          `A payment collection accepts at most ${MAX_PAYMENT_PROMPT_FILES} prompt files, got ${options.promptFiles.length}`,
+        )
+      }
+      body.prompt_files = options.promptFiles
+    }
     return this.t
       .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/payment/${kind}/collect`, {
         ...cmd(request),
@@ -1435,11 +1458,32 @@ export class PaymentsResource {
    * charge times out, resolve it from the `payment.charge.completed` webhook
    * rather than by sending it again.
    *
-   * `Idempotency-Key` is required by this endpoint, which is why
-   * {@link IdempotentCommandOptions} does not let you switch it off; the
-   * transport supplies one. An unassigned `terminalNumber` answers 403.
+   * `Idempotency-Key` is always sent, and {@link IdempotentCommandOptions} does
+   * not let you switch it off. The platform stopped marking the header required
+   * on 2026-09-02 and now accepts a charge without one - this library did not
+   * follow, because the key is what stops a retried network failure from
+   * charging somebody twice, and an endpoint that moves money is the last place
+   * to take a guarantee away. Note that new keys now draw on an
+   * application-wide allocation budget: a burst of high-cardinality keys can
+   * answer `429` with `Retry-After`, which the transport already honours.
+   *
+   * `amount` is checked here for being a positive whole number. The published
+   * schema widened it from `integer` to `number` on the same day and the
+   * gateway does accept `10.5`, but the field counts the smallest unit of the
+   * currency - agorot for `ils` - where a fraction has no meaning and is far
+   * more likely to be a units mistake than an intent. An unassigned
+   * `terminalNumber` answers 403.
    */
-  charge(uuid: SessionUuid, charge: ChargeOptions, options?: IdempotentCommandOptions): Promise<CommandAck> {
+  async charge(
+    uuid: SessionUuid,
+    charge: ChargeOptions,
+    options?: IdempotentCommandOptions,
+  ): Promise<CommandAck> {
+    if (!Number.isInteger(charge.amount) || charge.amount < 1) {
+      throw new RangeError(
+        `A charge amount must be a whole number of the currency's smallest unit, got ${charge.amount}`,
+      )
+    }
     return this.t
       .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/payment/charges`, {
         ...cmd(options),

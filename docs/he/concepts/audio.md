@@ -195,7 +195,7 @@ const rec = await call.record({
   voiceActivity: { sensitivity: 50, speechDurationMs: 300, silenceDurationMs: 2000 },
 })
 
-// rec.pullUrl  - כל מה שהוקלט עד כה, ניתן למשיכה בזמן שההקלטה נמשכת
+// rec.mediaUrl  - כל מה שהוקלט עד כה, ניתן למשיכה בזמן שההקלטה נמשכת
 // rec.liveUrl  - זנב חי שמצטרף במיקום הנוכחי
 // rec.expiresAt
 
