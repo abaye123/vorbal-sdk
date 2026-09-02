@@ -1,7 +1,7 @@
 # Guide: an IVR menu
 
 A complete menu that answers, offers three options, and routes on the digit
-pressed. The full source is [`examples/ivr-menu.ts`](https://github.com/abaye123/telekesher-voice/blob/main/examples/ivr-menu.ts)
+pressed. The full source is [`examples/ivr-menu.ts`](https://github.com/abaye123/vorbal-sdk/blob/main/examples/ivr-menu.ts)
 and it compiles as part of the build, so it cannot drift from the API.
 
 This page walks through it and explains the parts that are decisions rather than

@@ -57,7 +57,7 @@ jobs:
         # Root-relative unless it is going to Pages, which serves it from under
         # the repository name.
         env:
-          DOCS_BASE: ${{ vars.PUBLISH_PAGES == 'true' && '/telekesher-voice/' || '/' }}
+          DOCS_BASE: ${{ vars.PUBLISH_PAGES == 'true' && '/vorbal-sdk/' || '/' }}
         run: npx vitepress build docs
 
       # Downloadable from the run's summary page. Unzip it and open index.html,

@@ -78,7 +78,7 @@ above `ringTimeoutSec` plus setup, or it fires while the phone is still ringing.
 `hangupDescription` is human-readable and explicitly subject to change.
 
 ```ts
-import { HANGUP_CAUSES, type HangupCause } from '@telekesher/voice'
+import { HANGUP_CAUSES, type HangupCause } from 'vorbal-sdk'
 ```
 
 | Cause | Retry? | Why |

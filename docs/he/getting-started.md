@@ -61,7 +61,7 @@ await voice.webhookConfig.set('https://your-tunnel.example.dev/webhooks/voice')
 ## 3. התקנה
 
 ```bash
-npm install @telekesher/voice
+npm install vorbal-sdk
 ```
 
 המתאמים לפריימוורקים ול-Redis הם תלויות עמית אופציונליות. התקן רק את מה שאתה
@@ -78,8 +78,8 @@ npm install redis         # רק אם יש יותר ממופע אחד
 
 ```ts
 import express from 'express'
-import { VoiceClient, EventRouter } from '@telekesher/voice'
-import { expressWebhooks } from '@telekesher/voice/express'
+import { VoiceClient, EventRouter } from 'vorbal-sdk'
+import { expressWebhooks } from 'vorbal-sdk/express'
 
 const events = new EventRouter()
 const voice = new VoiceClient({
@@ -170,7 +170,7 @@ events.on('session.created', async ({ sessionUuid }) => {
 `AudioSource` הוא בדיוק הפער הזה:
 
 ```ts
-import { EdgeTtsAudioSource } from '@telekesher/voice/tts'
+import { EdgeTtsAudioSource } from 'vorbal-sdk/tts'
 
 const audio = new EdgeTtsAudioSource({
   cacheDir: './public/tts',

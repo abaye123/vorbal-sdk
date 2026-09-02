@@ -33,8 +33,8 @@ twice, or your business logic runs twice.
 
 ```ts
 import { createClient } from 'redis'
-import { VoiceClient, EventRouter } from '@telekesher/voice'
-import { RedisEventTransport, RedisDedupStore } from '@telekesher/voice/redis'
+import { VoiceClient, EventRouter } from 'vorbal-sdk'
+import { RedisEventTransport, RedisDedupStore } from 'vorbal-sdk/redis'
 
 const client = createClient({ url: process.env.REDIS_URL })
 await client.connect()

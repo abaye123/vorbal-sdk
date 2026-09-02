@@ -132,10 +132,10 @@ function sidebar(base: string, strings: Strings): DefaultTheme.SidebarItem[] {
   ]
 }
 
-const REPO = 'https://github.com/abaye123/telekesher-voice'
+const REPO = 'https://github.com/abaye123/vorbal-sdk'
 
 export default defineConfig({
-  title: '@telekesher/voice',
+  title: 'vorbal-sdk',
   description: 'Typed Node client for the Voice Platform telephony API',
   cleanUrls: true,
   lastUpdated: true,
@@ -149,7 +149,7 @@ export default defineConfig({
    * URL at build time, so it comes from the environment rather than being
    * hard-coded to a destination the site is not currently published to:
    *
-   *   DOCS_BASE=/telekesher-voice/ npm run docs:build
+   *   DOCS_BASE=/vorbal-sdk/ npm run docs:build
    */
   base: process.env.DOCS_BASE ?? '/',
 

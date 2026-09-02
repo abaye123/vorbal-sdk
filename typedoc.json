@@ -40,7 +40,7 @@
   },
 
   "gitRevision": "main",
-  "sourceLinkTemplate": "https://github.com/abaye123/telekesher-voice/blob/main/{path}#L{line}",
+  "sourceLinkTemplate": "https://github.com/abaye123/vorbal-sdk/blob/main/{path}#L{line}",
 
   "validation": {
     "notExported": true,

@@ -1,8 +1,8 @@
-# @telekesher/voice
+# vorbal-sdk
 
 Typed Node client for the Voice Platform telephony API.
 
-[עברית](../he/index.md) · [README](https://github.com/abaye123/telekesher-voice/blob/main/README.md)
+[עברית](../he/index.md) · [README](https://github.com/abaye123/vorbal-sdk/blob/main/README.md)
 
 ---
 

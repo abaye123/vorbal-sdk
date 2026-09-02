@@ -1,8 +1,8 @@
-# @telekesher/voice
+# vorbal-sdk
 
 לקוח Node מוטפס ל-API הטלפוניה של Voice Platform.
 
-[English](../en/index.md) · [README](https://github.com/abaye123/telekesher-voice/blob/main/README.he.md)
+[English](../en/index.md) · [README](https://github.com/abaye123/vorbal-sdk/blob/main/README.he.md)
 
 ---
 

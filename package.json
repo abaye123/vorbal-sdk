@@ -1,5 +1,5 @@
 {
-  "name": "@telekesher/voice",
+  "name": "vorbal-sdk",
   "version": "0.1.0",
   "private": true,
   "description": "Typed Node client for the Voice Platform telephony API",
@@ -111,18 +111,18 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/abaye123/telekesher-voice.git"
+    "url": "git+https://github.com/abaye123/vorbal-sdk.git"
   },
-  "homepage": "https://github.com/abaye123/telekesher-voice#readme",
+  "homepage": "https://github.com/abaye123/vorbal-sdk#readme",
   "bugs": {
-    "url": "https://github.com/abaye123/telekesher-voice/issues"
+    "url": "https://github.com/abaye123/vorbal-sdk/issues"
   },
   "keywords": [
     "voice",
     "telephony",
     "ivr",
     "webhooks",
-    "telekesher",
+    "vorbal",
     "dtmf",
     "sip"
   ],

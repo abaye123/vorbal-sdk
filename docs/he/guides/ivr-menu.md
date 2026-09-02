@@ -1,7 +1,7 @@
 # מדריך: תפריט IVR
 
 תפריט שלם שעונה, מציע שלוש אפשרויות, ומנתב לפי הספרה שנלחצה. הקוד המלא נמצא ב-
-[`examples/ivr-menu.ts`](https://github.com/abaye123/telekesher-voice/blob/main/examples/ivr-menu.ts) והוא מתקמפל כחלק
+[`examples/ivr-menu.ts`](https://github.com/abaye123/vorbal-sdk/blob/main/examples/ivr-menu.ts) והוא מתקמפל כחלק
 מהבנייה, ולכן הוא לא יכול להתרחק מה-API.
 
 העמוד הזה עובר עליו ומסביר את החלקים שהם החלטה ולא שגרה.

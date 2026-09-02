@@ -2,7 +2,7 @@
 layout: home
 
 hero:
-  name: "@telekesher/voice"
+  name: "vorbal-sdk"
   text: Voice Platform, typed
   tagline: A Node client for the Voice Platform telephony API, in two layers.
   actions:

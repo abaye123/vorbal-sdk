@@ -1,11 +1,11 @@
-# @telekesher/voice
+# vorbal-sdk
 
 לקוח Node מוקלד ל-API הטלפוניה של Voice Platform.
 
 [English](./README.md) · [תיעוד](./docs/he/) · [Documentation](./docs/en/)
 
 ```bash
-npm install @telekesher/voice
+npm install vorbal-sdk
 ```
 
 דורש Node 20 ומעלה. **אפס תלויות ריצה** - `fetch` ו-`node:crypto` מובנים.
@@ -17,7 +17,7 @@ npm install @telekesher/voice
 **שכבה 1** ממופה אחד לאחד ל-API. בלי קסמים, עם שליטה מלאה.
 
 ```ts
-import { VoiceClient } from '@telekesher/voice'
+import { VoiceClient } from 'vorbal-sdk'
 
 const voice = new VoiceClient({ appUuid, apiKey })
 
@@ -54,8 +54,8 @@ await call.hangup()
 
 ```ts
 import express from 'express'
-import { VoiceClient, EventRouter } from '@telekesher/voice'
-import { expressWebhooks } from '@telekesher/voice/express'
+import { VoiceClient, EventRouter } from 'vorbal-sdk'
+import { expressWebhooks } from 'vorbal-sdk/express'
 
 const events = new EventRouter()
 const voice = new VoiceClient({ appUuid, apiKey, events })
@@ -117,7 +117,7 @@ app.post(
 במפורש שעשוי להשתנות בלי הודעה.
 
 ```ts
-import { VoiceRateLimitError, VoiceRoomFullError } from '@telekesher/voice'
+import { VoiceRateLimitError, VoiceRoomFullError } from 'vorbal-sdk'
 
 try {
   await voice.rooms.addMember(roomId, sessionUuid)
@@ -153,7 +153,7 @@ try {
 
 ```ts
 import { createClient } from 'redis'
-import { RedisEventTransport, RedisDedupStore } from '@telekesher/voice/redis'
+import { RedisEventTransport, RedisDedupStore } from 'vorbal-sdk/redis'
 
 const redis = createClient(); await redis.connect()
 

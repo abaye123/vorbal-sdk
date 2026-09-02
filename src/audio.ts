@@ -9,7 +9,7 @@
  * `AudioSource` is that gap, expressed as one small interface. The core library
  * deliberately does not pick a speech engine: a client library is the wrong
  * place to bind an application to one vendor. A working implementation using
- * Microsoft Edge voices ships separately under `@telekesher/voice/tts`.
+ * Microsoft Edge voices ships separately under `vorbal-sdk/tts`.
  */
 
 /** What you want the caller to hear. */
@@ -60,7 +60,7 @@ export class UrlAudioSource implements AudioSource {
     return flatten(spec, (speech) => {
       throw new TypeError(
         `UrlAudioSource cannot speak text (${JSON.stringify(speech.text.slice(0, 40))}). ` +
-          'Use a speech-capable source such as EdgeTtsAudioSource from @telekesher/voice/tts.',
+          'Use a speech-capable source such as EdgeTtsAudioSource from vorbal-sdk/tts.',
       )
     })
   }

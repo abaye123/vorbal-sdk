@@ -1,6 +1,6 @@
 # מה נשאר לעשות
 
-מצב נכון ל-31.8.2026. הריפו: `https://github.com/abaye123/telekesher-voice`
+מצב נכון ל-31.8.2026. הריפו: `https://github.com/abaye123/vorbal-sdk`
 
 ## מה כבר עומד
 

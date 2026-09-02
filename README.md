@@ -1,11 +1,11 @@
-# @telekesher/voice
+# vorbal-sdk
 
 Typed Node client for the Voice Platform telephony API.
 
 [עברית](./README.he.md) · [Documentation](./docs/en/) · [תיעוד בעברית](./docs/he/)
 
 ```bash
-npm install @telekesher/voice
+npm install vorbal-sdk
 ```
 
 Node 20 or newer. No runtime dependencies: `fetch` and `node:crypto` are built in.
@@ -17,7 +17,7 @@ Node 20 or newer. No runtime dependencies: `fetch` and `node:crypto` are built i
 **Layer 1** maps one to one onto the HTTP API. No magic, full control.
 
 ```ts
-import { VoiceClient } from '@telekesher/voice'
+import { VoiceClient } from 'vorbal-sdk'
 
 const voice = new VoiceClient({ appUuid, apiKey })
 
@@ -55,8 +55,8 @@ endpoint to an `EventRouter` and hand the same router to the client:
 
 ```ts
 import express from 'express'
-import { VoiceClient, EventRouter } from '@telekesher/voice'
-import { expressWebhooks } from '@telekesher/voice/express'
+import { VoiceClient, EventRouter } from 'vorbal-sdk'
+import { expressWebhooks } from 'vorbal-sdk/express'
 
 const events = new EventRouter()
 const voice = new VoiceClient({ appUuid, apiKey, events })
@@ -121,7 +121,7 @@ Typed by the platform's stable `code`, never by the message text, which the
 docs say may change without notice.
 
 ```ts
-import { VoiceRateLimitError, VoiceRoomFullError } from '@telekesher/voice'
+import { VoiceRateLimitError, VoiceRoomFullError } from 'vorbal-sdk'
 
 try {
   await voice.rooms.addMember(roomId, sessionUuid)
@@ -159,7 +159,7 @@ command may be issued by instance A while the delivery lands on instance B:
 
 ```ts
 import { createClient } from 'redis'
-import { RedisEventTransport, RedisDedupStore } from '@telekesher/voice/redis'
+import { RedisEventTransport, RedisDedupStore } from 'vorbal-sdk/redis'
 
 const redis = createClient(); await redis.connect()
 
