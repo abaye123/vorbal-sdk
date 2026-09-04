@@ -62,6 +62,36 @@ Nothing released yet. The package is `"private": true` and every version below
 
 ### Platform-driven
 
+- **2026-09-04** *Platform bug, worked around:* a `503` refusing new session
+  admission registers the idempotency key before declining it. Observed live
+  while admission was closed: the `503` arrived with `Retry-After: 5`, no
+  session was created, and every replay carrying that key answered
+  `409 Request already in progress` from then on - immediately, and still six
+  seconds later. The retry the platform asks for is the one its own idempotency
+  layer refuses, so a transient outage became a permanent failure.
+
+  The transport now rotates the key when, and only when, a `503` named a wait.
+  That case is a stated refusal, so reusing the key cannot succeed - it can only
+  fail differently. A timeout or a silent `5xx` stays indeterminate and keeps
+  its key, because there the whole point is that a retry must not execute twice.
+  `VoiceRequestInProgressError` was added so the stuck `409` is legible to
+  anyone who hits it from their own code rather than reading as a state
+  conflict.
+- **2026-09-03** A decline carries no provider text. `error.message` on
+  `payment.charge.completed` held the acquirer's own wording until it was
+  removed; a failed charge now reports `status` and `retryable` and nothing
+  written for a human. There is no field to fall back to, so supply your own
+  message.
+- **2026-09-03** `room.member.left` is held until the media layer confirms the
+  departure. `Room.remove()` resolving is now a guarantee that the member is out
+  of the mix rather than an acknowledgement that the removal was booked, and it
+  can take longer. The command still returns `202 status: "leaving"` at once.
+- **2026-09-03** `playback.started` for `push` playback carries `urls: []`.
+  There is no URL to name, since the audio arrives through the ingest target;
+  an empty array is normal rather than a source that failed to resolve.
+- **2026-09-03** A secure-payment terminal webhook releases the collection's
+  hold on the session's media controls before it is delivered, so a command sent
+  the moment `payment.card.collected` arrives no longer races the release.
 - **2026-09-02** *Breaking:* a secure-payment collection accepts at most **four**
   `prompt_files`, down from 128. Verified: four is accepted, five is not. DTMF
   collection was not narrowed with it, so this is a payments-specific cap. The

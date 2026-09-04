@@ -409,6 +409,44 @@ of the status, so both cases arrive as an auth problem.
 
 ---
 
+## A 503 burns the idempotency key it just refused
+
+New session admission can be closed platform-wide. `sessions:dial` and
+`sessions:connectWebsocket` answer:
+
+```
+503 Retry-After: 5
+{ "message": "New session admission is closed. See Retry-After header.", "code": "unavailable" }
+```
+
+Reads and room creation keep working, so this is specifically an admission gate
+rather than an outage.
+
+The trap is what happens next. **The refused request still consumed its
+idempotency key.** A retry carrying the same key - which is exactly what a
+correct client sends, and what the `Retry-After` is asking for - answers:
+
+```
+409 { "message": "Request already in progress", "code": "conflict" }
+```
+
+immediately, and still six seconds later, while `GET /v1/sessions` shows nothing
+was ever created. The platform's own header asks for the retry its idempotency
+layer refuses, and a transient outage turns into a permanent failure of that
+particular request.
+
+The transport rotates the key when, and only when, a `503` named a wait. A
+stated refusal cannot have executed, so reusing the key can only fail
+differently. Everything else keeps its key: a timeout or a silent `5xx` is
+indeterminate, the request may well have run, and reusing the key is the only
+thing standing between you and a second execution. If you build requests
+yourself, copy the narrowness rather than the idea.
+
+`VoiceRequestInProgressError` names the stuck `409` so it is not mistaken for a
+genuine state conflict.
+
+---
+
 ## Rate limit buckets are per command, with one exception
 
 `playback/seek`, `recordings/{recording_uuid}/mask` and `.../unmask` share a

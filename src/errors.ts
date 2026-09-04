@@ -171,6 +171,23 @@ export class VoiceConflictError extends VoiceError {}
 /** 409 with `code: room_full`. A count cap, not a rate limit: there is no Retry-After. */
 export class VoiceRoomFullError extends VoiceConflictError {}
 
+/**
+ * 409 `Request already in progress`: an idempotency key that is still held.
+ *
+ * Normally this is a race you created yourself by sending the same key twice
+ * concurrently, and it clears once the first request finishes.
+ *
+ * It also has a stuck form, observed on 2026-09-04. A `503` refusing new
+ * session admission registers the idempotency key before declining, so a retry
+ * carrying the same key - which is what a correct client sends - answers `409`
+ * for good, while no session was ever created. The platform's own `Retry-After`
+ * therefore asks for a retry its idempotency layer refuses. {@link Transport}
+ * works around it by rotating the key after such a `503`; this class exists so
+ * that anyone who hits the stuck state from their own code can recognise it
+ * rather than reading it as a genuine state conflict.
+ */
+export class VoiceRequestInProgressError extends VoiceConflictError {}
+
 /** 400/415/422. Malformed or semantically invalid request. */
 export class VoiceValidationError extends VoiceError {}
 
@@ -336,7 +353,12 @@ export function errorFromResponse(context: VoiceErrorContext & { operationId?: s
         ? new VoiceRouteNotFoundError(message, context)
         : new VoiceNotFoundError(message, context)
     case 409:
-      return new VoiceConflictError(message, context)
+      // `code` is the generic `conflict` here, so the message is the only
+      // signal. A reworded message falls through to the plain conflict, which
+      // keeps working code working.
+      return /already in progress/i.test(messageOf(body))
+        ? new VoiceRequestInProgressError(message, context)
+        : new VoiceConflictError(message, context)
     case 400:
     case 405:
     case 413:

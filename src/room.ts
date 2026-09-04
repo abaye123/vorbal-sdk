@@ -101,7 +101,15 @@ export class Room {
     return wait.promise
   }
 
-  /** Removes a session and resolves once it has left. */
+  /**
+   * Removes a session and resolves once it has left.
+   *
+   * Since 2026-09-03 `room.member.left` is held until the media layer confirms
+   * the departure, so this resolving is a real guarantee that the member is out
+   * of the mix rather than an acknowledgement that the removal was booked. It
+   * can take correspondingly longer; the `202` from the command still arrives
+   * immediately with `status: "leaving"`.
+   */
   async remove(sessionUuid: SessionUuid, options: { timeoutMs?: number } = {}): Promise<RoomMemberLeftEvent> {
     const router = this.#router('remove')
     const wait = router.waitFor<RoomMemberLeftEvent>({

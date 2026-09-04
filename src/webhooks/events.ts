@@ -140,6 +140,11 @@ export interface PlaybackStartedEvent extends EventBase {
   event: 'playback.started'
   sessionUuid: SessionUuid
   operationUuid: OperationId
+  /**
+   * What is playing. **Empty for `push` playback**, since 2026-09-03, because
+   * there is no URL to name: the audio arrives through the ingest target. An
+   * empty array here is normal, not a failure to resolve a source.
+   */
   urls: string[]
 }
 
@@ -524,6 +529,12 @@ export interface PaymentChargeCompletedEvent extends EventBase {
   operationUuid: OperationId
   status: 'success' | 'failed' | 'indeterminate' | (string & {})
   retryable: boolean
+  /*
+   * There is no provider text on a decline. `error.message` carried the
+   * acquirer's own wording until 2026-09-03, when it was removed, so a failed
+   * charge reports `status` and `retryable` and nothing a human wrote. Show
+   * your own message; there is no field here to fall back to.
+   */
   /** The trusted amount, as charged, not as requested. */
   amount: number
   currency: PaymentCurrency

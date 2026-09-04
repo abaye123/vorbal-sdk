@@ -10,7 +10,9 @@ import {
   RECORDING_DEFAULTS,
   RELAY_SAMPLE_RATES,
   VoiceClient,
+  VoiceConflictError,
   VoiceNotFoundError,
+  VoiceRequestInProgressError,
   VoiceRouteNotFoundError,
 } from '../src/index.js'
 
@@ -1042,6 +1044,88 @@ describe('a withdrawn route is not an expired session', () => {
     await expect(clientThatFails(404, SESSION_GONE).sessions.answer('sess-1')).rejects.not.toBeInstanceOf(
       VoiceRouteNotFoundError,
     )
+  })
+
+  it('rotates a burned idempotency key after a 503 that named a wait', async () => {
+    const keys: (string | null)[] = []
+    let calls = 0
+    const fakeFetch: typeof fetch = async (_input, init) => {
+      calls += 1
+      keys.push((init?.headers as Record<string, string>)['Idempotency-Key'] ?? null)
+      if (calls === 1) {
+        return new Response(
+          JSON.stringify({ message: 'New session admission is closed.', code: 'unavailable' }),
+          {
+            status: 503,
+            headers: { 'retry-after': '0', 'content-type': 'application/json' },
+          },
+        )
+      }
+      return new Response(JSON.stringify({ session_uuid: 'sess-1' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    const client = new VoiceClient({
+      appUuid: 'a',
+      apiKey: 'b',
+      baseUrl: 'https://gw.test',
+      fetch: fakeFetch,
+    })
+
+    await client.sessions.answer('sess-1')
+
+    /*
+     * The 503 declined the request and consumed the key anyway, so replaying
+     * that key answers 409 Request already in progress for good. Verified
+     * against the live platform on 2026-09-04 while session admission was
+     * closed.
+     */
+    expect(calls).toBe(2)
+    expect(keys[0]).toBeTruthy()
+    expect(keys[1]).toBeTruthy()
+    expect(keys[1]).not.toBe(keys[0])
+  })
+
+  it('reuses the idempotency key when the failure says nothing about admission', async () => {
+    const keys: (string | null)[] = []
+    let calls = 0
+    const fakeFetch: typeof fetch = async (_input, init) => {
+      calls += 1
+      keys.push((init?.headers as Record<string, string>)['Idempotency-Key'] ?? null)
+      if (calls === 1) {
+        return new Response(JSON.stringify({ message: 'Bad gateway', code: 'unavailable' }), { status: 502 })
+      }
+      return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    const client = new VoiceClient({
+      appUuid: 'a',
+      apiKey: 'b',
+      baseUrl: 'https://gw.test',
+      fetch: fakeFetch,
+    })
+
+    await client.sessions.answer('sess-1')
+
+    // An indeterminate failure may already have executed, which is the whole
+    // reason the key exists. Rotating here would defeat it.
+    expect(calls).toBe(2)
+    expect(keys[1]).toBe(keys[0])
+  })
+
+  it('names the stuck idempotency conflict for what it is', async () => {
+    const error = await clientThatFails(409, { message: 'Request already in progress', code: 'conflict' })
+      .sessions.answer('sess-1')
+      .catch((e: unknown) => e)
+
+    expect(error).toBeInstanceOf(VoiceRequestInProgressError)
+    expect(error).toBeInstanceOf(VoiceConflictError)
+
+    // A genuine state conflict must not be swept into the same class.
+    const other = await clientThatFails(409, { message: 'Room is full', code: 'room_full' })
+      .sessions.answer('sess-1')
+      .catch((e: unknown) => e)
+    expect(other).not.toBeInstanceOf(VoiceRequestInProgressError)
   })
 
   it('stays a plain not-found if the platform rewords the message', async () => {

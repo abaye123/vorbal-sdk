@@ -129,7 +129,10 @@ export class Transport {
     const isMutation = method !== 'GET'
     const operationId =
       options.operationId === null ? null : (options.operationId ?? (isMutation ? randomUUID() : null))
-    const idempotencyKey =
+    // Not `const`: a 503 that declines the request also burns the key, so the
+    // retry below may have to carry a fresh one. See the rotation comment in
+    // the retry branch.
+    let idempotencyKey =
       options.idempotencyKey === null ? null : (options.idempotencyKey ?? (isMutation ? randomUUID() : null))
 
     // Serialised once. Retries must send byte-identical content or the
@@ -222,6 +225,28 @@ export class Transport {
         // off on their own schedule.
         const asked = error instanceof VoiceRateLimitError ? error.retryAfter : retryAfterSeconds(error)
         const wait = asked === null ? backoffMs(attempt) : Math.min(asked * 1000, this.#maxRetryDelayMs)
+
+        /*
+         * A 503 that names a wait has explicitly declined the request, and
+         * declining it still consumes the idempotency key. Observed 2026-09-04
+         * while new session admission was closed: the 503 arrived with
+         * `Retry-After: 5`, no session was created, and every replay carrying
+         * that key answered `409 Request already in progress` from then on. So
+         * the retry the platform asks for is the one its idempotency layer
+         * refuses, and reusing the key cannot succeed - only fail differently
+         * and more confusingly.
+         *
+         * The key is rotated for exactly this case and no other. A timeout or a
+         * 5xx that says nothing is indeterminate: the request may well have
+         * been executed, and there the whole point of the key is to reuse it so
+         * a retry cannot execute a second time. Narrow this condition, never
+         * widen it.
+         */
+        if (response.status === 503 && asked !== null && idempotencyKey) {
+          idempotencyKey = randomUUID()
+          headers['Idempotency-Key'] = idempotencyKey
+        }
+
         await sleep(wait)
         continue
       }
