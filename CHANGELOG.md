@@ -10,17 +10,17 @@ note which changes were forced by the platform. Those are the ones worth reading
 twice: a platform-driven change can be breaking for you even when it is only a
 patch here.
 
-## [Unreleased]
+## [0.2.0] - 2026-09-07
 
-Nothing released yet. The package is `"private": true` and every version below
-0.1.0 is internal.
+Breaking. The platform renamed members to participants across its whole
+surface, and a wrong unit on the charge amount was corrected here.
 
 ### Added
 
 - Layer 1 coverage of every documented endpoint, minus `/health` and `/livez`
-  which are infrastructure probes rather than API surface. As of 2026-08-31 that
-  is 55 operations across 45 paths, including the SMS, payments and
-  application-configuration surfaces.
+  which are infrastructure probes rather than API surface. As of 2026-09-07 that
+  is 57 operations, including the SMS, payments and application-configuration
+  surfaces.
 - Layer 2 handles: `voice.call(uuid)` and `voice.room(roomId)`, which turn the
   accept-then-await-a-webhook dance into a single awaited call.
 - Full Standard Webhooks verification: Ed25519, key rotation, mandatory `aud`
@@ -62,6 +62,41 @@ Nothing released yet. The package is `"private": true` and every version below
 
 ### Platform-driven
 
+- **2026-09-07** *Fixed, and it was ours:* `charge()` documented `amount` as the
+  currency's smallest unit - agorot for `ils` - and required a whole number. The
+  platform's field is **major currency units**: `18` is eighteen shekels. A
+  caller who followed this library's own documentation and converted to agorot
+  would have sent `1800` for an eighteen shekel charge and taken a hundred times
+  the money, with nothing downstream to catch it, because `1800` is a perfectly
+  valid amount and the success webhook would have confirmed it.
+
+  The gateway declares `multipleOf: 0.01` with `exclusiveMinimum: 0` and
+  describes the field as major units; verified live, `18`, `18.5`, `18.55` and
+  `0.01` are accepted while `18.555`, `0` and negatives are not. Validation now
+  matches that, so `18.50` - which the old rule rejected - works.
+
+  The mistake was introduced on 2026-09-02, and by the same reasoning that
+  refused the platform's widening from `integer` to `number`: "a fraction of an
+  agora has no meaning" is sound, but it rested on a unit taken from a
+  summarised documentation page and never checked against the gateway. The type
+  was probed that day; the unit was not. Nedarim's whole-shekel rule is now
+  documented rather than enforced, because encoding a provider constraint as a
+  platform one is the same error in a different place.
+- **2026-09-07** `payment.card.collection_started` and
+  `payment.cvv.collection_started` were missing from the event catalogue, so
+  they arrived as unknown events and could not be awaited with a typed
+  `waitFor`. They are in the platform's own enum, which now lists 40 names, and
+  the platform's guidance is to wait for them before sending digits.
+- **2026-09-07** `PaymentChargeCompletedEvent` gained the announced-but-unmodelled
+  fields: an `error` object with Stripe-compatible `type`, `code` and
+  `decline_code`, plus `transactionType`, `cardClassification`, `issuer` and
+  `acquirer`. All optional, because the changelog describes them and the
+  published schema does not contain them. `decline_code` keeps its wire
+  spelling: the normaliser camel-cases the top level of a payload only.
+- **2026-09-07** Every event interface is exported from the package root. Naming
+  one in a signature previously meant importing from a bundled chunk path that
+  is not a public entry point. `EventOf<'payment.card.collected'>` still reaches
+  the same type and remains the better choice when the name is what you have.
 - **2026-09-07** *Breaking, and unannounced:* the platform replaced "member"
   with "participant" everywhere at once. The published spec no longer contains
   the word: 345 occurrences of `participant`, zero of `member`. There was no

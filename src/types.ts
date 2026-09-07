@@ -589,13 +589,19 @@ export interface ChargeOptions {
   /** Four digits, 2000 to 9999. */
   expYear: number
   /**
-   * The smallest unit of `currency`, so agorot for `ils`. Nedarim settles whole
-   * shekels only, so an `ils` amount that is not divisible by 100 is refused.
+   * **Major currency units, so shekels for `ils`.** `18` is eighteen shekels.
    *
-   * Must be a positive whole number. The published schema widened this from
-   * `integer` to `number` on 2026-09-02 and the gateway does accept `10.5`, but
-   * a fraction of an agora has no meaning, so `charge()` refuses one rather
-   * than passing on what is almost certainly a units mistake.
+   * At most two decimal places: `18`, `18.5` and `18.55` are all accepted,
+   * `18.555` is rejected rather than rounded. Must be greater than zero.
+   *
+   * A provider may be stricter than the platform. Nedarim currently settles
+   * **whole shekels only**, so `18.5` passes validation here and at the gateway
+   * and then fails at the provider - which costs you the charge's card and CVV
+   * references, since the first provider attempt consumes them. Round before
+   * you call if you are on Nedarim. That rule is documented rather than
+   * enforced here on purpose: this field carried a wrong local rule until
+   * 2026-09-07 precisely because a provider constraint had been encoded as a
+   * platform one.
    */
   amount: number
   currency: PaymentCurrency

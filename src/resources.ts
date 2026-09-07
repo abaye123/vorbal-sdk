@@ -1512,21 +1512,33 @@ export class PaymentsResource {
    * application-wide allocation budget: a burst of high-cardinality keys can
    * answer `429` with `Retry-After`, which the transport already honours.
    *
-   * `amount` is checked here for being a positive whole number. The published
-   * schema widened it from `integer` to `number` on the same day and the
-   * gateway does accept `10.5`, but the field counts the smallest unit of the
-   * currency - agorot for `ils` - where a fraction has no meaning and is far
-   * more likely to be a units mistake than an intent. An unassigned
-   * `terminalNumber` answers 403.
+   * `amount` is in **major currency units** - shekels for `ils`, so `18` is
+   * eighteen shekels - and is checked here for being positive with at most two
+   * decimal places, which is what the gateway enforces (`multipleOf: 0.01`,
+   * `exclusiveMinimum: 0`).
+   *
+   * That was wrong here until 2026-09-07. This library documented the field as
+   * the currency's smallest unit and required a whole number, which would have
+   * told a caller to send `1800` for an eighteen shekel charge - a hundredfold
+   * overcharge that nothing downstream would have caught, since `1800` is a
+   * perfectly valid amount. It also rejected `18.50`, which the platform
+   * accepts. See the changelog entry for 2026-09-07.
+   *
+   * An unassigned `terminalNumber` answers 403, although the endpoint's own
+   * description currently contradicts that.
    */
   async charge(
     uuid: SessionUuid,
     charge: ChargeOptions,
     options?: IdempotentCommandOptions,
   ): Promise<CommandAck> {
-    if (!Number.isInteger(charge.amount) || charge.amount < 1) {
+    // Compared in integer minor units: 18.55 * 100 is 1854.9999999999998 in
+    // binary floating point, so a bare modulo would reject a legal amount.
+    const minorUnits = Math.round(charge.amount * 100)
+    if (!(charge.amount > 0) || Math.abs(minorUnits - charge.amount * 100) > 1e-9) {
       throw new RangeError(
-        `A charge amount must be a whole number of the currency's smallest unit, got ${charge.amount}`,
+        `A charge amount must be greater than zero with at most two decimal places, got ${charge.amount}. ` +
+          'It is in major units: 18 means eighteen shekels, not eighteen agorot.',
       )
     }
     return this.t

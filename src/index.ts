@@ -88,3 +88,65 @@ export type {
   /** @deprecated Use `WebsocketFailureReason`. */
   RelayFailureReason,
 } from './webhooks/events.js'
+
+/*
+ * The individual event shapes. `EventOf<'payment.card.collected'>` reaches the
+ * same type and is the better choice when the name is what you have, but a
+ * function signature reads better with the interface, and until 2026-09-07
+ * naming one meant importing from a bundled chunk path that is not a public
+ * entry point.
+ */
+export type {
+  DigitsCollectedEvent,
+  DtmfReceivedEvent,
+  MessageDeliveryStatusEvent,
+  MessageQueuedEvent,
+  MessageSentEvent,
+  PaymentCardCollectedEvent,
+  PaymentCardCollectionStartedEvent,
+  PaymentChargeCompletedEvent,
+  PaymentCvvCollectedEvent,
+  PaymentCvvCollectionStartedEvent,
+  PlaybackFailedEvent,
+  PlaybackStartedEvent,
+  PlaybackStoppedEvent,
+  RecordingBecameAvailableEvent,
+  RecordingEndedEvent,
+  RecordingFailedEvent,
+  RecordingSpeechEndedEvent,
+  RecordingSpeechStartedEvent,
+  RelayAudioCompletedEvent,
+  RelayConnectedEvent,
+  RelayDisconnectedEvent,
+  RelayFailedEvent,
+  RoomCreatedEvent,
+  RoomDeletedEvent,
+  RoomMemberJoinedEvent,
+  RoomMemberLeftEvent,
+  RoomMemberMutedEvent,
+  RoomMemberUnmutedEvent,
+  RoomMemberVoiceActivityEvent,
+  RoomMemberVolumeChangeFailedEvent,
+  RoomMemberVolumeChangedEvent,
+  RoomParticipantJoinedEvent,
+  RoomParticipantLeftEvent,
+  RoomParticipantMutedEvent,
+  RoomParticipantUnmutedEvent,
+  RoomParticipantVoiceActivityEvent,
+  RoomParticipantVolumeChangeFailedEvent,
+  RoomParticipantVolumeChangedEvent,
+  RoomPlaybackEndedEvent,
+  RoomPlaybackFailedEvent,
+  SessionAnsweredEvent,
+  SessionCreatedEvent,
+  SessionEarlyMediaStartedEvent,
+  SessionEndedEvent,
+  SessionHeldEvent,
+  SessionResumedEvent,
+  SessionRingingStartedEvent,
+  UnknownEvent,
+  WebsocketAudioCompletedEvent,
+  WebsocketConnectedEvent,
+  WebsocketDisconnectedEvent,
+  WebsocketFailedEvent,
+} from './webhooks/events.js'

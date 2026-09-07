@@ -1028,7 +1028,7 @@ describe('card payments', () => {
     expect(calls[0]!.headers['Idempotency-Key']).toBeTruthy()
   })
 
-  it('refuses a charge amount that is not a positive whole number', async () => {
+  it('treats the charge amount as major units, not the smallest unit', async () => {
     const { client, calls } = clientThatCaptures()
     const payments = new PaymentsResource(client.transport)
     const charge = (amount: number) =>
@@ -1047,14 +1047,49 @@ describe('card payments', () => {
       })
 
     /*
-     * The published schema widened `amount` from integer to number on
-     * 2026-09-02 and the gateway does accept 10.5. The field counts agorot, so
-     * a fraction of one cannot be meant; it is a units mistake, and passing it
-     * on would move a different amount of money than the caller intended.
+     * The gateway declares `multipleOf: 0.01` and `exclusiveMinimum: 0` on a
+     * field it describes as "major currency units". Verified live on
+     * 2026-09-07: 18, 18.5, 18.55 and 0.01 are accepted, 18.555 and 0 are not.
+     *
+     * This library previously documented the field as the currency's smallest
+     * unit and demanded a whole number, which told callers to send 1800 for an
+     * eighteen shekel charge. Nothing downstream would have caught that: 1800
+     * is a perfectly valid amount, so the caller would simply have been charged
+     * a hundred times over.
      */
-    await expect(charge(10.5)).rejects.toThrow(/whole number/)
-    await expect(charge(0)).rejects.toThrow(/whole number/)
-    await expect(charge(-100)).rejects.toThrow(/whole number/)
+    await expect(charge(18)).resolves.toBeDefined()
+    await expect(charge(18.5)).resolves.toBeDefined()
+    await expect(charge(18.55)).resolves.toBeDefined()
+    await expect(charge(0.01)).resolves.toBeDefined()
+    expect(calls.map((c) => (c.body as { amount: number }).amount)).toEqual([18, 18.5, 18.55, 0.01])
+
+    // 18.55 * 100 is 1854.9999999999998, so a naive modulo check rejects it.
+    expect((calls[2]!.body as { amount: number }).amount).toBe(18.55)
+  })
+
+  it('refuses a charge amount the gateway would reject', async () => {
+    const { client, calls } = clientThatCaptures()
+    const payments = new PaymentsResource(client.transport)
+    const charge = (amount: number) =>
+      payments.charge('sess-1', {
+        cardUuid: 'card_1',
+        cvvUuid: 'cvv_1',
+        expMonth: 12,
+        expYear: 2030,
+        amount,
+        currency: 'ils',
+        provider: 'nedarim',
+        terminalNumber: '1234567',
+        category: 'donation',
+        customerName: 'A Payer',
+        customerAddress: '1 Example Street',
+      })
+
+    // Three decimal places, zero and negatives are all refused by the gateway,
+    // so they are refused here rather than spent on a round trip.
+    await expect(charge(18.555)).rejects.toThrow(/two decimal places/)
+    await expect(charge(0)).rejects.toThrow(/two decimal places/)
+    await expect(charge(-100)).rejects.toThrow(/two decimal places/)
     await expect(charge(15_000)).resolves.toBeDefined()
     expect(calls).toHaveLength(1)
   })
@@ -1079,10 +1114,20 @@ describe('card payments', () => {
 
 describe('the event catalogue', () => {
   it('matches the list the live app configuration enumerates', () => {
-    // `blocked_webhook_events` is the only authoritative list the platform
-    // publishes: the names it lets you block cannot drift from the ones it
-    // emits. Copied from GET /api/v1/app on 2026-08-31.
-    expect(PLATFORM_EVENT_NAMES).toHaveLength(38)
+    /*
+     * `blocked_webhook_events` is the only authoritative list the platform
+     * publishes: the names it lets you block cannot drift from the ones it
+     * emits. Taken from that enum, 40 names as of 2026-09-07.
+     *
+     * It grew by two that day without a changelog entry. The
+     * collection_started pair had been missing here since the payments surface
+     * landed, which mattered because the platform's own guidance is to wait for
+     * them before sending digits - and an event the library does not know
+     * arrives as an UnknownEvent that `waitFor` cannot be typed against.
+     */
+    expect(PLATFORM_EVENT_NAMES).toHaveLength(40)
+    expect(PLATFORM_EVENT_NAMES).toContain('payment.card.collection_started')
+    expect(PLATFORM_EVENT_NAMES).toContain('payment.cvv.collection_started')
     expect(PLATFORM_EVENT_NAMES).toContain('session.held')
     expect(PLATFORM_EVENT_NAMES).toContain('session.resumed')
     expect(PLATFORM_EVENT_NAMES).toContain('room.participant.volume_changed')

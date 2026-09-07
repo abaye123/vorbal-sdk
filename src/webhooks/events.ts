@@ -523,6 +523,27 @@ export type RelayFailureReason = WebsocketFailureReason
 // ----------------------------------------------------------------- payments
 
 /**
+ * A secure collection has begun and the caller's keypad is being read.
+ *
+ * The platform's own guidance is to wait for this before sending card or
+ * security-code digits, so it is the signal that the collection is live rather
+ * than merely admitted. It appears in the spec's event catalogue but has never
+ * been mentioned in the changelog.
+ */
+export interface PaymentCardCollectionStartedEvent extends EventBase {
+  event: 'payment.card.collection_started'
+  sessionUuid: SessionUuid
+  operationUuid: OperationId
+}
+
+/** The CVV equivalent of {@link PaymentCardCollectionStartedEvent}. */
+export interface PaymentCvvCollectionStartedEvent extends EventBase {
+  event: 'payment.cvv.collection_started'
+  sessionUuid: SessionUuid
+  operationUuid: OperationId
+}
+
+/**
  * A card number was collected, as an opaque reference.
  *
  * There are no digits in this payload and there is no way to ask for them:
@@ -573,6 +594,31 @@ export interface PaymentChargeCompletedEvent extends EventBase {
   operationUuid: OperationId
   status: 'success' | 'failed' | 'indeterminate' | (string & {})
   retryable: boolean
+  /**
+   * A closed, Stripe-compatible classification of a decline, when the platform
+   * has a safe mapping for it.
+   *
+   * Every field is optional because this is announced rather than modelled: the
+   * changelog describes it, the published schema does not contain it, and the
+   * same platform has announced fields it never sent. Read it if it is there.
+   *
+   * Note that this is not the acquirer's own wording - provider-authored
+   * decline text was removed from this event on 2026-09-03. There is no human
+   * sentence to show; supply your own from `type` and `code`.
+   *
+   * `decline_code` keeps its wire spelling: the normaliser camel-cases the top
+   * level of a payload only, so keys nested inside an object arrive exactly as
+   * the platform sent them.
+   */
+  error?: { type?: string; code?: string; decline_code?: string }
+  /** Announced, not in the schema: the normalised transaction type. */
+  transactionType?: string
+  /** Announced, not in the schema: the card's classification. */
+  cardClassification?: string
+  /** Announced, not in the schema. */
+  issuer?: string
+  /** Announced, not in the schema. */
+  acquirer?: string
   /*
    * There is no provider text on a decline. `error.message` carried the
    * acquirer's own wording until 2026-09-03, when it was removed, so a failed
@@ -652,6 +698,8 @@ export type VoiceEvent =
   | SessionEndedEvent
   | DtmfReceivedEvent
   | DigitsCollectedEvent
+  | PaymentCardCollectionStartedEvent
+  | PaymentCvvCollectionStartedEvent
   | PaymentCardCollectedEvent
   | PaymentCvvCollectedEvent
   | PaymentChargeCompletedEvent
@@ -724,7 +772,9 @@ export const PLATFORM_EVENT_NAMES = [
   'session.resumed',
   'dtmf.received',
   'digits.collected',
+  'payment.card.collection_started',
   'payment.card.collected',
+  'payment.cvv.collection_started',
   'payment.cvv.collected',
   'payment.charge.completed',
   'playback.started',
