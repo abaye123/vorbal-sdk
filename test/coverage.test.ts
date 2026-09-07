@@ -121,6 +121,8 @@ async function exerciseEveryMethod(): Promise<Set<string>> {
   const collect = { firstDigitTimeoutMs: 30_000, betweenDigitsTimeoutMs: 5000, terminators: ['#'] } as const
   await payments.collectCard(UUID, { ...collect, terminators: ['#'] })
   await payments.collectCvv(UUID, { ...collect, terminators: ['#'] })
+  await payments.cancelCardCollection(UUID)
+  await payments.cancelCvvCollection(UUID)
   await payments.charge(UUID, {
     cardUuid: 'card_x',
     cvvUuid: 'cvv_x',
@@ -130,6 +132,9 @@ async function exerciseEveryMethod(): Promise<Set<string>> {
     currency: 'ils',
     provider: 'nedarim',
     terminalNumber: '1234567',
+    category: 'donation',
+    customerName: 'A Payer',
+    customerAddress: '1 Example Street',
   })
 
   await recording.start(UUID)
@@ -147,13 +152,13 @@ async function exerciseEveryMethod(): Promise<Set<string>> {
   await voice.rooms.create()
   await voice.rooms.get(ROOM)
   await voice.rooms.delete(ROOM)
-  await voice.rooms.listMembers(ROOM)
-  await voice.rooms.getMember(ROOM, UUID)
-  await voice.rooms.addMember(ROOM, UUID)
-  await voice.rooms.removeMember(ROOM, UUID)
+  await voice.rooms.listParticipants(ROOM)
+  await voice.rooms.getParticipant(ROOM, UUID)
+  await voice.rooms.addParticipant(ROOM, UUID)
+  await voice.rooms.removeParticipant(ROOM, UUID)
   await voice.rooms.mute(UUID)
   await voice.rooms.unmute(UUID)
-  await voice.rooms.setMemberVolume(UUID, 5)
+  await voice.rooms.setParticipantVolume(UUID, 5)
   await voice.rooms.playbackPlay(ROOM, { type: 'files', urls: ['a.wav'] })
   await voice.rooms.playbackPause(ROOM)
   await voice.rooms.playbackResume(ROOM)

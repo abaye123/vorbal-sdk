@@ -52,6 +52,11 @@ export function normaliseEventName(name: string): string {
   if (name.startsWith('websocket_relay.') && name !== 'websocket_relay.message_received') {
     return name.replace(/^websocket_relay\./, 'websocket.')
   }
+  // "member" became "participant" across the whole platform on 2026-09-07,
+  // event names included. A delivery caught mid-rename still arrives typed.
+  if (name.startsWith('room.member.')) {
+    return name.replace(/^room\.member\./, 'room.participant.')
+  }
   return name
 }
 

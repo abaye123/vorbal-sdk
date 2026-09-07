@@ -159,19 +159,26 @@ decode. A stream that is the right *shape* can still be the wrong codec.
 
 ## Two different volume scales, and a renamed direction
 
-Member volume in a room runs **1 to 9**, where 5 is unchanged. Room playback
-volume runs **0 to 200**, where 100 is unchanged. Passing one where the other is
-expected is silently wrong rather than rejected. The published OpenAPI gives the
-member route the 0-to-200 range as well, which is simply incorrect: the gateway
-answers `The "volume" field must be at most 9`.
+Participant volume in a room runs **1 to 9**, where 5 is unchanged. Room
+playback volume runs **0 to 200**, where 100 is unchanged. Passing one where the
+other is expected is silently wrong rather than rejected. The published OpenAPI
+gives the participant route the 0-to-200 range as well, which is simply
+incorrect: the gateway answers `The "volume" field must be at most 9`.
 
-The member route also renamed its directions on 2026-08-30. `in` and `out` are
-now `from_member` and `to_member`; `both` is unchanged. The old values are
-rejected outright, which at least makes this one loud:
+That route has now renamed its directions **twice in eight days**. `in`/`out`
+became `from_member`/`to_member` on 2026-08-30, and those became
+`from_participant`/`to_participant` on 2026-09-07. Retired values are rejected
+outright, which at least makes each step loud:
 
 ```
-The "direction" field must be one of: to_member, from_member, both
+The "direction" field must be one of: to_participant, from_participant, both
 ```
+
+The direction names really are better than `in` and `out`, which never said
+whose point of view they were from. The lesson is not to hand-roll this
+vocabulary: on 2026-09-07 the platform replaced "member" with "participant"
+everywhere at once - routes, payload fields and event names - with no changelog
+entry, and the old `/members` routes answer `No route matches this path`.
 
 The new names are worth the churn - `in` and `out` never said whose point of
 view they were from.
@@ -463,7 +470,7 @@ against either era keeps backing off correctly.
 
 ## Count caps are not rate limits
 
-Room count (100 per app) returns **403**. Room membership (250 per room) returns
+Room count (100 per app) returns **403**. Room participants (250 per room) returns
 **409 room_full**. Neither carries `Retry-After`, and neither clears by waiting:
 you have to free a slot.
 

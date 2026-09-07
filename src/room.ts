@@ -1,10 +1,10 @@
 import type { EventRouter } from './router.js'
 import type { RoomsResource } from './resources.js'
 import type {
-  MemberVolume,
+  ParticipantVolume,
   RecordingUuid,
   RoomId,
-  RoomMember,
+  RoomParticipant,
   RoomPlaybackVolume,
   RoomStatus,
   SessionUuid,
@@ -14,8 +14,8 @@ import type {
   RecordingBecameAvailableEvent,
   RecordingEndedEvent,
   RoomDeletedEvent,
-  RoomMemberJoinedEvent,
-  RoomMemberLeftEvent,
+  RoomParticipantJoinedEvent,
+  RoomParticipantLeftEvent,
   RoomPlaybackEndedEvent,
 } from './webhooks/events.js'
 import { MissingRouterError } from './call.js'
@@ -46,7 +46,7 @@ export interface RoomRecordingHandle {
  * One room, with each operation awaiting the event that confirms it.
  *
  * Correlation differs from a call: room lifecycle events carry no session and
- * often no correlation id either, so waits here are keyed by room. Membership
+ * often no correlation id either, so waits here are keyed by room. Participation
  * events do carry a session, which is what `add()` and `remove()` match on.
  */
 export class Room {
@@ -63,37 +63,42 @@ export class Room {
     return this.#deps.router
   }
 
-  /** Current membership and playback state, straight from the platform. */
+  /** Current participants and playback state, straight from the platform. */
   status(): Promise<RoomStatus> {
     return this.#deps.rooms.get(this.roomId)
   }
 
-  async members(): Promise<RoomMember[]> {
-    const { members } = await this.#deps.rooms.listMembers(this.roomId)
-    return members
+  async participants(): Promise<RoomParticipant[]> {
+    const { participants } = await this.#deps.rooms.listParticipants(this.roomId)
+    return participants
+  }
+
+  /** @deprecated Renamed on 2026-09-07. Use {@link Room.participants}. */
+  members(): Promise<RoomParticipant[]> {
+    return this.participants()
   }
 
   /**
    * Adds a session and resolves once it has actually joined.
    *
    * A session already in another room is moved rather than rejected. The
-   * platform answers `409 room_full` when the member cap is reached, which is a
+   * platform answers `409 room_full` when the participant cap is reached, which is a
    * count cap: waiting will not clear it.
    */
   async add(
     sessionUuid: SessionUuid,
     options: { muted?: boolean; timeoutMs?: number } = {},
-  ): Promise<RoomMemberJoinedEvent> {
+  ): Promise<RoomParticipantJoinedEvent> {
     const router = this.#router('add')
-    const wait = router.waitFor<RoomMemberJoinedEvent>({
+    const wait = router.waitFor<RoomParticipantJoinedEvent>({
       sessionUuid,
-      resolveOn: ['room.member.joined'],
+      resolveOn: ['room.participant.joined'],
       rejectOn: ['session.ended'],
       timeoutMs: options.timeoutMs ?? 30_000,
     })
 
     try {
-      await this.#deps.rooms.addMember(this.roomId, sessionUuid, { muted: options.muted })
+      await this.#deps.rooms.addParticipant(this.roomId, sessionUuid, { muted: options.muted })
     } catch (cause) {
       wait.cancel()
       throw cause
@@ -104,22 +109,26 @@ export class Room {
   /**
    * Removes a session and resolves once it has left.
    *
-   * Since 2026-09-03 `room.member.left` is held until the media layer confirms
-   * the departure, so this resolving is a real guarantee that the member is out
+   * Since 2026-09-03 `room.participant.left` is held until the media layer
+   * confirms the departure, so this resolving is a real guarantee that they are
+   * out
    * of the mix rather than an acknowledgement that the removal was booked. It
    * can take correspondingly longer; the `202` from the command still arrives
    * immediately with `status: "leaving"`.
    */
-  async remove(sessionUuid: SessionUuid, options: { timeoutMs?: number } = {}): Promise<RoomMemberLeftEvent> {
+  async remove(
+    sessionUuid: SessionUuid,
+    options: { timeoutMs?: number } = {},
+  ): Promise<RoomParticipantLeftEvent> {
     const router = this.#router('remove')
-    const wait = router.waitFor<RoomMemberLeftEvent>({
+    const wait = router.waitFor<RoomParticipantLeftEvent>({
       sessionUuid,
-      resolveOn: ['room.member.left'],
+      resolveOn: ['room.participant.left'],
       timeoutMs: options.timeoutMs ?? 30_000,
     })
 
     try {
-      await this.#deps.rooms.removeMember(this.roomId, sessionUuid)
+      await this.#deps.rooms.removeParticipant(this.roomId, sessionUuid)
     } catch (cause) {
       wait.cancel()
       throw cause
@@ -199,30 +208,40 @@ export class Room {
    * 1 to 9, where 5 is unchanged and 1 is quiet rather than silent. Not the
    * same scale as playback volume, whatever the published spec says.
    *
-   * `direction` is named relative to the member: `to_member` is how loudly they
-   * hear the room, `from_member` is how loudly the room hears them. Those
-   * replaced `out` and `in` on 2026-08-30.
+   * `direction` is named relative to the participant: `to_participant` is how
+   * loudly they hear the room, `from_participant` is how loudly the room hears
+   * them. Those replaced `to_member`/`from_member` on 2026-09-07, which had
+   * themselves replaced `out`/`in` eight days earlier.
    */
-  setMemberVolume(
+  setParticipantVolume(
     sessionUuid: SessionUuid,
-    volume: MemberVolume,
+    volume: ParticipantVolume,
     direction: VolumeDirection = 'both',
   ): Promise<unknown> {
-    return this.#deps.rooms.setMemberVolume(sessionUuid, volume, direction)
+    return this.#deps.rooms.setParticipantVolume(sessionUuid, volume, direction)
+  }
+
+  /** @deprecated Renamed on 2026-09-07. Use {@link Room.setParticipantVolume}. */
+  setMemberVolume(
+    sessionUuid: SessionUuid,
+    volume: ParticipantVolume,
+    direction: VolumeDirection = 'both',
+  ): Promise<unknown> {
+    return this.setParticipantVolume(sessionUuid, volume, direction)
   }
 
   /**
-   * Notifies when a member's volume changes, or fails to.
+   * Notifies when a participant's volume changes, or fails to.
    *
    * Since 2026-08-30 a volume command produces exactly one of the two events,
    * never both, so a listener here sees each request resolved once.
    */
   onVolumeChange(listener: (sessionUuid: SessionUuid, applied: boolean) => void): () => void {
     const router = this.#router('onVolumeChange')
-    const offChanged = router.on('room.member.volume_changed', (event) => {
+    const offChanged = router.on('room.participant.volume_changed', (event) => {
       if (event.roomId === this.roomId) listener(event.sessionUuid, true)
     })
-    const offFailed = router.on('room.member.volume_change_failed', (event) => {
+    const offFailed = router.on('room.participant.volume_change_failed', (event) => {
       if (event.roomId === this.roomId) listener(event.sessionUuid, false)
     })
     return () => {
@@ -286,25 +305,30 @@ export class Room {
     return wait.promise
   }
 
-  /** Notifies as members start and stop talking. Useful for a speaker indicator. */
+  /** Notifies as participants start and stop talking. Useful for a speaker indicator. */
   onTalking(listener: (sessionUuid: SessionUuid, talking: boolean) => void): () => void {
-    return this.#router('onTalking').on('room.member.voice_activity_changed', (event) => {
+    return this.#router('onTalking').on('room.participant.voice_activity_changed', (event) => {
       if (event.roomId === this.roomId) listener(event.sessionUuid, event.talking)
     })
   }
 
-  /** Notifies as members join and leave. */
-  onMembershipChange(listener: (sessionUuid: SessionUuid, joined: boolean) => void): () => void {
-    const router = this.#router('onMembershipChange')
-    const offJoin = router.on('room.member.joined', (event) => {
+  /** Notifies as participants join and leave. */
+  onParticipationChange(listener: (sessionUuid: SessionUuid, joined: boolean) => void): () => void {
+    const router = this.#router('onParticipationChange')
+    const offJoin = router.on('room.participant.joined', (event) => {
       if (event.roomId === this.roomId) listener(event.sessionUuid, true)
     })
-    const offLeave = router.on('room.member.left', (event) => {
+    const offLeave = router.on('room.participant.left', (event) => {
       if (event.roomId === this.roomId) listener(event.sessionUuid, false)
     })
     return () => {
       offJoin()
       offLeave()
     }
+  }
+
+  /** @deprecated Renamed on 2026-09-07. Use {@link Room.onParticipationChange}. */
+  onMembershipChange(listener: (sessionUuid: SessionUuid, joined: boolean) => void): () => void {
+    return this.onParticipationChange(listener)
   }
 }

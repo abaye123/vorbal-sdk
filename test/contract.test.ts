@@ -262,7 +262,7 @@ describe('error mapping', () => {
       new Response(JSON.stringify({ code: 'room_full', error: 'Room is full' }), { status: 409 })
 
     const client = new VoiceClient({ appUuid: 'a', apiKey: 'b', baseUrl: 'https://x', fetch: fakeFetch })
-    await expect(client.rooms.addMember('room-1', 'sess-1')).rejects.toMatchObject({
+    await expect(client.rooms.addParticipant('room-1', 'sess-1')).rejects.toMatchObject({
       name: 'VoiceRoomFullError',
     })
   })
@@ -720,29 +720,91 @@ describe('refusing a call before it is answered', () => {
   })
 })
 
-describe('room member volume', () => {
+describe('the member to participant rename', () => {
+  it('addresses rooms through the participants routes', async () => {
+    const { client, calls } = clientThatCaptures({
+      room_id: 'room-1',
+      status: 'ok',
+      participants: [],
+      has_more: false,
+    })
+
+    await client.rooms.listParticipants('room-1')
+    await client.rooms.getParticipant('room-1', 'sess-1')
+    await client.rooms.addParticipant('room-1', 'sess-1')
+    await client.rooms.removeParticipant('room-1', 'sess-1')
+
+    /*
+     * The whole /members family was replaced by /participants on 2026-09-07 and
+     * the old paths answer "No route matches this path". The spec no longer
+     * contains the word member at all, event names included; there was no
+     * changelog entry.
+     */
+    expect(calls.map((c) => `${c.method} ${new URL(c.url).pathname}`)).toEqual([
+      'GET /api/v1/rooms/room-1/participants',
+      'GET /api/v1/rooms/room-1/participants/sess-1',
+      'POST /api/v1/rooms/room-1/participants',
+      'DELETE /api/v1/rooms/room-1/participants/sess-1',
+    ])
+  })
+
+  it('keeps the retired method names working, pointed at the new routes', async () => {
+    const { client, calls } = clientThatCaptures({
+      room_id: 'room-1',
+      status: 'ok',
+      participants: [],
+      has_more: false,
+    })
+
+    // A caller pinned to an earlier version should not have to rename on the
+    // same day the platform did.
+    await client.rooms.listMembers('room-1')
+    await client.rooms.addMember('room-1', 'sess-1')
+    await client.rooms.removeMember('room-1', 'sess-1')
+
+    expect(calls.every((c) => new URL(c.url).pathname.includes('/participants'))).toBe(true)
+    expect(calls.some((c) => new URL(c.url).pathname.includes('/members'))).toBe(false)
+  })
+
+  it('reads the renamed count fields', async () => {
+    const { client } = clientThatCaptures({
+      room_id: 'room-1',
+      participant_count: 3,
+      created_at: 'now',
+      playback_status: 'stopped',
+      playback_urls: [],
+      playback_operation_uuid: '',
+      playback_volume: 0,
+      voice_activity_events: false,
+    })
+
+    await expect(client.rooms.get('room-1')).resolves.toMatchObject({ participantCount: 3 })
+  })
+})
+
+describe('room participant volume', () => {
   it('refuses a volume above 9, whatever the published spec says', async () => {
     const { client } = clientThatCaptures()
 
     // The OpenAPI advertises 0 to 200 on this route. The gateway answers
     // `400 The "volume" field must be at most 9`, verified 2026-08-31.
-    expect(() => client.rooms.setMemberVolume('sess-1', 150 as never)).toThrow(/between 1 and 9/)
-    expect(() => client.rooms.setMemberVolume('sess-1', 0 as never)).toThrow(/between 1 and 9/)
+    expect(() => client.rooms.setParticipantVolume('sess-1', 150 as never)).toThrow(/between 1 and 9/)
+    expect(() => client.rooms.setParticipantVolume('sess-1', 0 as never)).toThrow(/between 1 and 9/)
   })
 
   it('names the rename when an untyped caller passes the old direction', async () => {
     const { client } = clientThatCaptures()
 
     // A plain 400 here would not mention that `out` used to be correct.
-    expect(() => client.rooms.setMemberVolume('sess-1', 5, 'out' as never)).toThrow(/from_member/)
-    expect(() => client.rooms.setMemberVolume('sess-1', 5, 'in' as never)).toThrow(/renamed/)
+    expect(() => client.rooms.setParticipantVolume('sess-1', 5, 'out' as never)).toThrow(/from_participant/)
+    expect(() => client.rooms.setParticipantVolume('sess-1', 5, 'in' as never)).toThrow(/renamed/)
   })
 
   it('sends the member-relative direction names', async () => {
     const { client, calls } = clientThatCaptures()
-    await client.rooms.setMemberVolume('sess-1', 9, 'to_member')
+    await client.rooms.setParticipantVolume('sess-1', 9, 'to_participant')
 
-    expect(calls[0]!.body).toEqual({ volume: 9, direction: 'to_member' })
+    expect(calls[0]!.body).toEqual({ volume: 9, direction: 'to_participant' })
   })
 
   it('leaves room playback volume on its own 0-to-200 scale', async () => {
@@ -763,7 +825,7 @@ describe('app configuration', () => {
       inbound_phone_numbers: ['+972500000000'],
       outbound_caller_ids: ['+972500000001'],
       sms_identities: [],
-      limits: { max_rooms: 10, max_members_per_room: null },
+      limits: { max_rooms: 10, max_participants_per_room: null },
     })
     const app = new AppResource(client.transport)
     const config = await app.get()
@@ -776,7 +838,7 @@ describe('app configuration', () => {
       inboundPhoneNumbers: ['+972500000000'],
       outboundCallerIds: ['+972500000001'],
       smsIdentities: [],
-      limits: { maxRooms: 10, maxMembersPerRoom: null },
+      limits: { maxRooms: 10, maxParticipantsPerRoom: null },
     })
   })
 
@@ -852,6 +914,9 @@ describe('card payments', () => {
         currency: 'ils',
         provider: 'nedarim',
         terminalNumber: '1234567',
+        category: 'donation',
+        customerName: 'A Payer',
+        customerAddress: '1 Example Street',
       }),
     ).rejects.toMatchObject({ name: 'VoiceRateLimitError' })
 
@@ -878,6 +943,9 @@ describe('card payments', () => {
       currency: 'ils',
       provider: 'nedarim',
       terminalNumber: '1234567',
+      category: 'donation',
+      customerName: 'A Payer',
+      customerAddress: '1 Example Street',
     })
 
     expect(calls[0]!.body).toEqual({
@@ -889,9 +957,34 @@ describe('card payments', () => {
       currency: 'ils',
       provider: 'nedarim',
       terminal_number: '1234567',
+      // Required for nedarim since 2026-09-07.
+      category: 'donation',
+      customer_name: 'A Payer',
+      customer_address: '1 Example Street',
     })
+    // The optional metadata is omitted entirely rather than sent as null.
+    expect(calls[0]!.body).not.toHaveProperty('customer_email')
+    expect(calls[0]!.body).not.toHaveProperty('customer_phone')
+    expect(calls[0]!.body).not.toHaveProperty('note')
     // Nothing that could be a PAN or a CVV ever reaches a URL.
     expect(calls[0]!.url).not.toContain('card')
+  })
+
+  it('cancels a running collection without an idempotency key', async () => {
+    const { client, calls } = clientThatCaptures()
+    const payments = new PaymentsResource(client.transport)
+
+    await payments.cancelCardCollection('sess-1')
+    await payments.cancelCvvCollection('sess-1')
+
+    // Added 2026-09-07 and absent from the changelog. An active collection holds
+    // the session's media controls, so being able to abandon one matters.
+    expect(calls.map((c) => `${c.method} ${new URL(c.url).pathname}`)).toEqual([
+      'DELETE /v1/sessions/sess-1/payment/card/collect',
+      'DELETE /v1/sessions/sess-1/payment/cvv/collect',
+    ])
+    // The platform offers no Idempotency-Key on this route.
+    expect(calls[0]!.headers['Idempotency-Key']).toBeUndefined()
   })
 
   it('refuses more prompt files than a payment collection accepts', async () => {
@@ -924,6 +1017,9 @@ describe('card payments', () => {
       currency: 'ils',
       provider: 'nedarim',
       terminalNumber: '1234567',
+      category: 'donation',
+      customerName: 'A Payer',
+      customerAddress: '1 Example Street',
     })
 
     // The header stopped being marked required on 2026-09-02. It is what stops
@@ -945,6 +1041,9 @@ describe('card payments', () => {
         currency: 'ils',
         provider: 'nedarim',
         terminalNumber: '1234567',
+        category: 'donation',
+        customerName: 'A Payer',
+        customerAddress: '1 Example Street',
       })
 
     /*
@@ -986,8 +1085,8 @@ describe('the event catalogue', () => {
     expect(PLATFORM_EVENT_NAMES).toHaveLength(38)
     expect(PLATFORM_EVENT_NAMES).toContain('session.held')
     expect(PLATFORM_EVENT_NAMES).toContain('session.resumed')
-    expect(PLATFORM_EVENT_NAMES).toContain('room.member.volume_changed')
-    expect(PLATFORM_EVENT_NAMES).toContain('room.member.volume_change_failed')
+    expect(PLATFORM_EVENT_NAMES).toContain('room.participant.volume_changed')
+    expect(PLATFORM_EVENT_NAMES).toContain('room.participant.volume_change_failed')
     expect(PLATFORM_EVENT_NAMES).toContain('payment.charge.completed')
     expect(PLATFORM_EVENT_NAMES).toContain('message.delivery_status')
   })
@@ -1000,13 +1099,20 @@ describe('the event catalogue', () => {
     expect(PLATFORM_EVENT_NAMES.filter((name) => name.startsWith('websocket.'))).toHaveLength(4)
   })
 
-  it('still parses the pre-rename spelling, because deliveries are retried', () => {
-    // An event emitted before 2026-08-24 and redelivered now must still become
-    // a typed event rather than falling through as unknown.
+  it('still parses every pre-rename spelling, because deliveries are retried', () => {
+    /*
+     * Two renames are carried here: websocket_relay.* -> websocket.* on
+     * 2026-08-24, and room.member.* -> room.participant.* on 2026-09-07. An
+     * event emitted before either and redelivered now must still become a typed
+     * event rather than falling through as unknown.
+     */
     for (const old of Object.keys(DEPRECATED_EVENT_ALIASES)) {
       expect(KNOWN_EVENT_NAMES as readonly string[]).toContain(old)
     }
-    expect(KNOWN_EVENT_NAMES).toHaveLength(PLATFORM_EVENT_NAMES.length + 4)
+    expect(Object.keys(DEPRECATED_EVENT_ALIASES).filter((n) => n.startsWith('room.member.'))).toHaveLength(7)
+    expect(KNOWN_EVENT_NAMES).toHaveLength(
+      PLATFORM_EVENT_NAMES.length + Object.keys(DEPRECATED_EVENT_ALIASES).length,
+    )
   })
 })
 
@@ -1051,7 +1157,7 @@ describe('a withdrawn route is not an expired session', () => {
     let calls = 0
     const fakeFetch: typeof fetch = async (_input, init) => {
       calls += 1
-      keys.push((init?.headers as Record<string, string>)['Idempotency-Key'] ?? null)
+      keys.push(((init?.headers ?? {}) as Record<string, string>)['Idempotency-Key'] ?? null)
       if (calls === 1) {
         return new Response(
           JSON.stringify({ message: 'New session admission is closed.', code: 'unavailable' }),
@@ -1092,7 +1198,7 @@ describe('a withdrawn route is not an expired session', () => {
     let calls = 0
     const fakeFetch: typeof fetch = async (_input, init) => {
       calls += 1
-      keys.push((init?.headers as Record<string, string>)['Idempotency-Key'] ?? null)
+      keys.push(((init?.headers ?? {}) as Record<string, string>)['Idempotency-Key'] ?? null)
       if (calls === 1) {
         return new Response(JSON.stringify({ message: 'Bad gateway', code: 'unavailable' }), { status: 502 })
       }

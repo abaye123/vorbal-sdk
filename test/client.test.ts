@@ -170,19 +170,23 @@ describe('room', () => {
     // The wait is registered before the request goes out, so dispatching
     // immediately is the honest worst case rather than a convenience.
     const joined = client.room('room-1').add('sess-1', { timeoutMs: 200 })
-    await router.dispatch(event({ event: 'room.member.joined', sessionUuid: 'sess-1', roomId: 'room-1' }))
+    await router.dispatch(
+      event({ event: 'room.participant.joined', sessionUuid: 'sess-1', roomId: 'room-1' }),
+    )
 
-    await expect(joined).resolves.toMatchObject({ event: 'room.member.joined', sessionUuid: 'sess-1' })
-    expect(requests).toContain('POST /api/v1/rooms/room-1/members')
+    await expect(joined).resolves.toMatchObject({ event: 'room.participant.joined', sessionUuid: 'sess-1' })
+    expect(requests).toContain('POST /api/v1/rooms/room-1/participants')
   })
 
   it('ignores another session joining the same room', async () => {
     const { client, router } = harness()
 
     const joined = client.room('room-1').add('sess-1', { timeoutMs: 40 })
-    await router.dispatch(event({ event: 'room.member.joined', sessionUuid: 'sess-2', roomId: 'room-1' }))
+    await router.dispatch(
+      event({ event: 'room.participant.joined', sessionUuid: 'sess-2', roomId: 'room-1' }),
+    )
 
-    // Membership events carry a session, which is the only thing that keeps
+    // Participation events carry a session, which is the only thing that keeps
     // two concurrent add() calls apart.
     await expect(joined).rejects.toMatchObject({ name: 'VoiceTimeoutError' })
   })
@@ -288,7 +292,7 @@ describe('room, the rest of the surface', () => {
 
     await router.dispatch(
       event({
-        event: 'room.member.voice_activity_changed',
+        event: 'room.participant.voice_activity_changed',
         roomId: 'room-1',
         sessionUuid: 's1',
         talking: true,
@@ -298,7 +302,7 @@ describe('room, the rest of the surface', () => {
     // whole correctness argument for this listener.
     await router.dispatch(
       event({
-        event: 'room.member.voice_activity_changed',
+        event: 'room.participant.voice_activity_changed',
         roomId: 'room-2',
         sessionUuid: 's9',
         talking: true,
@@ -307,7 +311,7 @@ describe('room, the rest of the surface', () => {
     stop()
     await router.dispatch(
       event({
-        event: 'room.member.voice_activity_changed',
+        event: 'room.participant.voice_activity_changed',
         roomId: 'room-1',
         sessionUuid: 's1',
         talking: false,
@@ -323,15 +327,15 @@ describe('room, the rest of the surface', () => {
     const seen: Array<[string, boolean]> = []
     const stop = client
       .room('room-1')
-      .onMembershipChange((sessionUuid, joined) => seen.push([sessionUuid, joined]))
+      .onParticipationChange((sessionUuid, joined) => seen.push([sessionUuid, joined]))
 
-    await router.dispatch(event({ event: 'room.member.joined', roomId: 'room-1', sessionUuid: 's1' }))
+    await router.dispatch(event({ event: 'room.participant.joined', roomId: 'room-1', sessionUuid: 's1' }))
     await router.dispatch(
-      event({ event: 'room.member.left', roomId: 'room-1', sessionUuid: 's1', reason: 'hangup' }),
+      event({ event: 'room.participant.left', roomId: 'room-1', sessionUuid: 's1', reason: 'hangup' }),
     )
-    await router.dispatch(event({ event: 'room.member.joined', roomId: 'room-2', sessionUuid: 's9' }))
+    await router.dispatch(event({ event: 'room.participant.joined', roomId: 'room-2', sessionUuid: 's9' }))
     stop()
-    await router.dispatch(event({ event: 'room.member.joined', roomId: 'room-1', sessionUuid: 's2' }))
+    await router.dispatch(event({ event: 'room.participant.joined', roomId: 'room-1', sessionUuid: 's2' }))
 
     // One returned function has to detach both underlying listeners, or the
     // leave half keeps firing after the caller thinks it has stopped.
@@ -346,11 +350,11 @@ describe('room, the rest of the surface', () => {
 
     const left = client.room('room-1').remove('sess-1', { timeoutMs: 200 })
     await router.dispatch(
-      event({ event: 'room.member.left', roomId: 'room-1', sessionUuid: 'sess-1', reason: 'removed' }),
+      event({ event: 'room.participant.left', roomId: 'room-1', sessionUuid: 'sess-1', reason: 'removed' }),
     )
 
     await expect(left).resolves.toMatchObject({ sessionUuid: 'sess-1' })
-    expect(requests).toContain('DELETE /api/v1/rooms/room-1/members/sess-1')
+    expect(requests).toContain('DELETE /api/v1/rooms/room-1/participants/sess-1')
   })
 
   it('starts a looping playback without waiting for an end that never comes', async () => {
@@ -362,13 +366,13 @@ describe('room, the rest of the surface', () => {
     expect(requests).toContain('POST /api/v1/rooms/room-1/playback/play')
   })
 
-  it('routes member controls through the session, not the room', async () => {
+  it('routes participant controls through the session, not the room', async () => {
     const { client, requests } = harness()
     const room = client.room('room-1')
 
     await room.mute('sess-1')
     await room.unmute('sess-1')
-    await room.setMemberVolume('sess-1', 7, 'to_member')
+    await room.setParticipantVolume('sess-1', 7, 'to_participant')
     await room.setPlaybackVolume(40)
 
     // Mute and volume are session endpoints even though they are conceptually
@@ -381,14 +385,14 @@ describe('room, the rest of the surface', () => {
     ])
   })
 
-  it('reads status and membership straight from the platform', async () => {
+  it('reads status and participants straight from the platform', async () => {
     const { client, requests } = harness()
     const room = client.room('room-1')
 
     await room.status()
-    await room.members()
+    await room.participants()
 
-    expect(requests).toEqual(['GET /api/v1/rooms/room-1', 'GET /api/v1/rooms/room-1/members'])
+    expect(requests).toEqual(['GET /api/v1/rooms/room-1', 'GET /api/v1/rooms/room-1/participants'])
   })
 
   it('resolves record() once the audio is confirmed to be reaching storage', async () => {

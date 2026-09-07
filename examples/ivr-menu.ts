@@ -129,7 +129,7 @@ async function handleCall(sessionUuid: string): Promise<void> {
  */
 async function transferToAgent(callerSession: string): Promise<void> {
   const { roomId } = await voice.rooms.create()
-  await voice.rooms.addMember(roomId, callerSession)
+  await voice.rooms.addParticipant(roomId, callerSession)
 
   const { sessionUuid: agentSession } = await voice.sessions.dial({
     to: process.env.AGENT_NUMBER!,
@@ -147,7 +147,7 @@ async function transferToAgent(callerSession: string): Promise<void> {
       timeoutMs: 45_000,
     }).promise
 
-    await voice.rooms.addMember(roomId, agentSession)
+    await voice.rooms.addParticipant(roomId, agentSession)
     // Music while both sides settle in.
     await voice.rooms.playbackPlay(roomId, { type: 'files', urls: [audio('hold-music')], loop: true })
   } catch {

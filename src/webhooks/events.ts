@@ -261,27 +261,27 @@ export interface RoomDeletedEvent extends EventBase {
   reason: string
 }
 
-export interface RoomMemberJoinedEvent extends EventBase {
-  event: 'room.member.joined'
+export interface RoomParticipantJoinedEvent extends EventBase {
+  event: 'room.participant.joined'
   roomId: RoomId
   sessionUuid: SessionUuid
 }
 
-export interface RoomMemberLeftEvent extends EventBase {
-  event: 'room.member.left'
+export interface RoomParticipantLeftEvent extends EventBase {
+  event: 'room.participant.left'
   roomId: RoomId
   sessionUuid: SessionUuid
   reason: string
 }
 
-export interface RoomMemberMutedEvent extends EventBase {
-  event: 'room.member.muted'
+export interface RoomParticipantMutedEvent extends EventBase {
+  event: 'room.participant.muted'
   roomId: RoomId
   sessionUuid: SessionUuid
 }
 
-export interface RoomMemberUnmutedEvent extends EventBase {
-  event: 'room.member.unmuted'
+export interface RoomParticipantUnmutedEvent extends EventBase {
+  event: 'room.participant.unmuted'
   roomId: RoomId
   sessionUuid: SessionUuid
 }
@@ -290,15 +290,15 @@ export interface RoomMemberUnmutedEvent extends EventBase {
  * A member's volume was changed.
  *
  * Since 2026-08-30 a `/room/volume` command reports its result through exactly
- * one terminal webhook: this or {@link RoomMemberVolumeChangeFailedEvent},
+ * one terminal webhook: this or {@link RoomParticipantVolumeChangeFailedEvent},
  * never both. Room-wide webhooks are also delivered in order per room as of the
  * same date, so a pair of volume changes cannot arrive reversed.
  *
  * The direction names here follow the 2026-08-30 rename: `from_member` and
  * `to_member` rather than `in` and `out`.
  */
-export interface RoomMemberVolumeChangedEvent extends EventBase {
-  event: 'room.member.volume_changed'
+export interface RoomParticipantVolumeChangedEvent extends EventBase {
+  event: 'room.participant.volume_changed'
   roomId: RoomId
   sessionUuid: SessionUuid
   volume?: number
@@ -308,8 +308,8 @@ export interface RoomMemberVolumeChangedEvent extends EventBase {
 }
 
 /** A full or partial failure to apply a volume change. */
-export interface RoomMemberVolumeChangeFailedEvent extends EventBase {
-  event: 'room.member.volume_change_failed'
+export interface RoomParticipantVolumeChangeFailedEvent extends EventBase {
+  event: 'room.participant.volume_change_failed'
   roomId: RoomId
   sessionUuid: SessionUuid
   volume?: number
@@ -319,8 +319,8 @@ export interface RoomMemberVolumeChangeFailedEvent extends EventBase {
   reason?: string
 }
 
-export interface RoomMemberVoiceActivityEvent extends EventBase {
-  event: 'room.member.voice_activity_changed'
+export interface RoomParticipantVoiceActivityEvent extends EventBase {
+  event: 'room.participant.voice_activity_changed'
   roomId: RoomId
   sessionUuid: SessionUuid
   talking: boolean
@@ -433,6 +433,50 @@ export interface WebsocketAudioCompletedEvent extends EventBase {
   operationUuid?: OperationId
   /** Zero when unavailable. */
   playedMs: number
+}
+
+/*
+ * The retired `room.member.*` spelling, kept so a delivery already in flight
+ * when the platform renamed members to participants on 2026-09-07 still
+ * arrives typed rather than as an UnknownEvent. Do not reach for these.
+ */
+
+/** @deprecated Use {@link RoomParticipantJoinedEvent}. */
+export interface RoomMemberJoinedEvent extends Omit<RoomParticipantJoinedEvent, 'event'> {
+  event: 'room.member.joined'
+}
+
+/** @deprecated Use {@link RoomParticipantLeftEvent}. */
+export interface RoomMemberLeftEvent extends Omit<RoomParticipantLeftEvent, 'event'> {
+  event: 'room.member.left'
+}
+
+/** @deprecated Use {@link RoomParticipantMutedEvent}. */
+export interface RoomMemberMutedEvent extends Omit<RoomParticipantMutedEvent, 'event'> {
+  event: 'room.member.muted'
+}
+
+/** @deprecated Use {@link RoomParticipantUnmutedEvent}. */
+export interface RoomMemberUnmutedEvent extends Omit<RoomParticipantUnmutedEvent, 'event'> {
+  event: 'room.member.unmuted'
+}
+
+/** @deprecated Use {@link RoomParticipantVolumeChangedEvent}. */
+export interface RoomMemberVolumeChangedEvent extends Omit<RoomParticipantVolumeChangedEvent, 'event'> {
+  event: 'room.member.volume_changed'
+}
+
+/** @deprecated Use {@link RoomParticipantVolumeChangeFailedEvent}. */
+export interface RoomMemberVolumeChangeFailedEvent extends Omit<
+  RoomParticipantVolumeChangeFailedEvent,
+  'event'
+> {
+  event: 'room.member.volume_change_failed'
+}
+
+/** @deprecated Use {@link RoomParticipantVoiceActivityEvent}. */
+export interface RoomMemberVoiceActivityEvent extends Omit<RoomParticipantVoiceActivityEvent, 'event'> {
+  event: 'room.member.voice_activity_changed'
 }
 
 /**
@@ -621,13 +665,13 @@ export type VoiceEvent =
   | RecordingSpeechEndedEvent
   | RoomCreatedEvent
   | RoomDeletedEvent
-  | RoomMemberJoinedEvent
-  | RoomMemberLeftEvent
-  | RoomMemberMutedEvent
-  | RoomMemberUnmutedEvent
-  | RoomMemberVolumeChangedEvent
-  | RoomMemberVolumeChangeFailedEvent
-  | RoomMemberVoiceActivityEvent
+  | RoomParticipantJoinedEvent
+  | RoomParticipantLeftEvent
+  | RoomParticipantMutedEvent
+  | RoomParticipantUnmutedEvent
+  | RoomParticipantVolumeChangedEvent
+  | RoomParticipantVolumeChangeFailedEvent
+  | RoomParticipantVoiceActivityEvent
   | RoomPlaybackEndedEvent
   | RoomPlaybackFailedEvent
   | MessageQueuedEvent
@@ -641,6 +685,13 @@ export type VoiceEvent =
   | RelayDisconnectedEvent
   | RelayFailedEvent
   | RelayAudioCompletedEvent
+  | RoomMemberJoinedEvent
+  | RoomMemberLeftEvent
+  | RoomMemberMutedEvent
+  | RoomMemberUnmutedEvent
+  | RoomMemberVolumeChangedEvent
+  | RoomMemberVolumeChangeFailedEvent
+  | RoomMemberVoiceActivityEvent
   | UnknownEvent
 
 /** Every event name the library models, for filtering and validation. */
@@ -686,13 +737,13 @@ export const PLATFORM_EVENT_NAMES = [
   'recording.speech.ended',
   'room.created',
   'room.deleted',
-  'room.member.joined',
-  'room.member.left',
-  'room.member.muted',
-  'room.member.unmuted',
-  'room.member.volume_changed',
-  'room.member.volume_change_failed',
-  'room.member.voice_activity_changed',
+  'room.participant.joined',
+  'room.participant.left',
+  'room.participant.muted',
+  'room.participant.unmuted',
+  'room.participant.volume_changed',
+  'room.participant.volume_change_failed',
+  'room.participant.voice_activity_changed',
   'room.playback.ended',
   'room.playback.failed',
   'message.queued',
@@ -716,6 +767,16 @@ export const DEPRECATED_EVENT_ALIASES = {
   'websocket_relay.disconnected': 'websocket.disconnected',
   'websocket_relay.failed': 'websocket.failed',
   'websocket_relay.audio_playback_completed': 'websocket.audio_playback_completed',
+  // The platform replaced "member" with "participant" wholesale on 2026-09-07:
+  // routes, payload fields and these event names. The old spellings are kept so
+  // a delivery already in flight across the rename still arrives typed.
+  'room.member.joined': 'room.participant.joined',
+  'room.member.left': 'room.participant.left',
+  'room.member.muted': 'room.participant.muted',
+  'room.member.unmuted': 'room.participant.unmuted',
+  'room.member.volume_changed': 'room.participant.volume_changed',
+  'room.member.volume_change_failed': 'room.participant.volume_change_failed',
+  'room.member.voice_activity_changed': 'room.participant.voice_activity_changed',
 } as const satisfies Record<string, VoiceEventName>
 
 /**

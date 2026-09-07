@@ -14,7 +14,7 @@ Bridging two calls directly hands them to each other and takes you out of the
 picture. A room keeps both legs addressable:
 
 - either side can be muted independently
-- volumes are adjustable per member and per direction
+- volumes are adjustable per participant and per direction
 - the mix can be recorded as one file
 - one party can be removed and replaced without the other noticing
 
@@ -30,7 +30,7 @@ steps away.
 const { roomId } = await voice.rooms.create()
 const room = voice.room(roomId)
 
-await room.add(callerSession)      // resolves on room.member.joined
+await room.add(callerSession)      // resolves on room.participant.joined
 await room.add(agentSession)
 
 room.onTalking((sessionUuid, talking) => {
@@ -54,14 +54,14 @@ await room.add(sessionUuid)
 await room.add(sessionUuid, { muted: true })   // joins silent, e.g. a supervisor
 await room.remove(sessionUuid)
 
-const members = await room.members()           // [{ uuid, muted }]
+const people = await room.participants()       // [{ uuid, muted }]
 ```
 
 A session already in another room is **moved**, not rejected. That is convenient
 for a "move this caller to the escalation room" flow, and surprising if you were
 expecting an error.
 
-Adding beyond the member cap gives `409 room_full`. Creating beyond the per-app
+Adding beyond the participant cap gives `409 room_full`. Creating beyond the per-app
 room cap gives `403`. Both are count caps, not rate limits: staying under your
 request rate does nothing to protect you from them.
 
@@ -125,7 +125,7 @@ const stop = room.onTalking((sessionUuid, talking) => {
 })
 ```
 
-This is `room.member.voice_activity_changed` with the session and a boolean. It
+This is `room.participant.voice_activity_changed` with the session and a boolean. It
 is what drives a speaking indicator in a UI, and it is also a cheap way to detect
 that a leg has gone silent for suspicious reasons.
 
@@ -186,7 +186,7 @@ room.setMemberVolume(agentSession, 4, 'out')
 // caller + agent in room A, agent + supervisor in room B.
 ```
 
-That last comment is a real limitation worth stating plainly. Per-member routing
+That last comment is a real limitation worth stating plainly. Per-participant routing
 within a single mix does not exist, so true whisper coaching means the agent's
 session participating in two rooms - and a session can only be in one room at a
 time. The practical workaround is a WebSocket session bridging the two, which is
@@ -198,4 +198,4 @@ covered in [AI agent](./ai-agent.md).
 
 - [IVR menu](./ivr-menu.md) - a room used for a transfer
 - [Outbound](./outbound.md) - dialling the second leg
-- [AI agent](./ai-agent.md) - a WebSocket session as a room member
+- [AI agent](./ai-agent.md) - a WebSocket session as a room participant

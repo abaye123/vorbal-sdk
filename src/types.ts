@@ -351,7 +351,10 @@ export interface SessionRecording {
  * 0-to-200 scale belongs to {@link RoomPlaybackVolume}, which is a different
  * route, and the spec appears to have copied it onto both.
  */
-export type MemberVolume = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
+export type ParticipantVolume = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
+
+/** @deprecated The platform renamed members to participants on 2026-09-07. Use {@link ParticipantVolume}. */
+export type MemberVolume = ParticipantVolume
 
 /**
  * Room playback volume runs 0 to 200, where 100 is unchanged and 0 mutes.
@@ -360,31 +363,30 @@ export type MemberVolume = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
 export type RoomPlaybackVolume = number
 
 /**
- * Which leg of a member's audio to adjust, named relative to the member.
+ * Which leg of a participant's audio to adjust, named relative to them.
  *
- * `to_member` is how loudly they hear the room; `from_member` is how loudly the
- * room hears them.
+ * `to_participant` is how loudly they hear the room; `from_participant` is how
+ * loudly the room hears them.
  *
- * Renamed from `in`/`out` on 2026-08-30, and there is no compatibility alias:
- * the old values come back as
- * `400 The "direction" field must be one of: to_member, from_member, both`,
- * verified live on 2026-08-31. The WebSocket media-format fields keep
- * `from_session`/`to_session` because those are named relative to the session,
- * not the member, which is why only this one moved.
+ * This field has now been renamed twice in eight days: `in`/`out` became
+ * `from_member`/`to_member` on 2026-08-30, and those became
+ * `from_participant`/`to_participant` on 2026-09-07. There is no compatibility
+ * alias at either step - a retired value is rejected with the list of legal
+ * ones, which is at least a loud failure rather than a silent misread.
  */
-export type VolumeDirection = 'from_member' | 'to_member' | 'both'
+export type VolumeDirection = 'from_participant' | 'to_participant' | 'both'
 
 export interface RoomSummary {
   roomId: RoomId
-  memberCount: number
+  participantCount: number
   createdAt: Timestamp
 }
 
 /** Options accepted when a room is created. */
 export interface CreateRoomOptions {
   /**
-   * Emit `room.member.voice_activity_changed` as members start and stop
-   * talking. Off by default, and it cannot be turned on afterwards: a room
+   * Emit `room.participant.voice_activity_changed` as participants start and
+   * stop talking. Off by default, and it cannot be turned on afterwards: a room
    * created without it never reports voice activity. Added 2026-08-30.
    */
   voiceActivityEvents?: boolean
@@ -404,10 +406,13 @@ export interface RoomStatus extends RoomSummary {
   voiceActivityEvents: boolean
 }
 
-export interface RoomMember {
+export interface RoomParticipant {
   uuid: SessionUuid
   muted: boolean
 }
+
+/** @deprecated The platform renamed members to participants on 2026-09-07. Use {@link RoomParticipant}. */
+export type RoomMember = RoomParticipant
 
 // ----------------------------------------------------------- websocket relay
 
@@ -597,6 +602,21 @@ export interface ChargeOptions {
   provider: PaymentProvider
   /** Seven digits, assigned to your application. Not a secret. */
   terminalNumber: string
+  /**
+   * What the charge is for, in the merchant's own vocabulary. Required for
+   * `nedarim` since 2026-09-07.
+   */
+  category: string
+  /** The payer's name. Required for `nedarim` since 2026-09-07. */
+  customerName: string
+  /** The payer's address. Required for `nedarim` since 2026-09-07. */
+  customerAddress: string
+  /** Optional since 2026-09-07. */
+  customerEmail?: string
+  /** Optional since 2026-09-07. */
+  customerPhone?: string
+  /** Free text kept with the transaction. Optional since 2026-09-07. */
+  note?: string
 }
 
 // ------------------------------------------------------------ app configuration
@@ -604,7 +624,7 @@ export interface ChargeOptions {
 export interface AppLimits {
   maxRooms: number
   /** Null when the platform imposes no per-room cap on this app. */
-  maxMembersPerRoom: number | null
+  maxParticipantsPerRoom: number | null
 }
 
 /**

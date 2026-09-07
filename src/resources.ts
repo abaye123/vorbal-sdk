@@ -13,7 +13,7 @@ import type {
   DtmfTerminator,
   IngestTarget,
   ListSessionsQuery,
-  MemberVolume,
+  ParticipantVolume,
   MessageUuid,
   OperationId,
   PaymentCollectOptions,
@@ -29,7 +29,7 @@ import type {
   RelayOptions,
   RejectReason,
   RoomId,
-  RoomMember,
+  RoomParticipant,
   RoomPlaybackVolume,
   RoomStatus,
   RoomSummary,
@@ -880,7 +880,7 @@ export class RoomsResource {
     return {
       rooms: (raw.rooms ?? []).map((r: any) => ({
         roomId: r.room_id,
-        memberCount: r.member_count,
+        participantCount: r.participant_count,
         createdAt: r.created_at,
       })),
       hasMore: Boolean(raw.has_more),
@@ -911,7 +911,7 @@ export class RoomsResource {
     const raw = await this.t.request<any>('GET', `/api/v1/rooms/${encodeURIComponent(roomId)}`)
     return {
       roomId: raw.room_id,
-      memberCount: raw.member_count,
+      participantCount: raw.participant_count,
       createdAt: raw.created_at,
       playbackStatus: raw.playback_status,
       playbackUrls: raw.playback_urls ?? [],
@@ -927,42 +927,64 @@ export class RoomsResource {
       .then((raw) => ({ roomId: raw.room_id, status: raw.status }))
   }
 
-  async listMembers(roomId: RoomId): Promise<{ members: RoomMember[]; hasMore: boolean }> {
-    const raw = await this.t.request<any>('GET', `/api/v1/rooms/${encodeURIComponent(roomId)}/members`)
+  async listParticipants(roomId: RoomId): Promise<{ participants: RoomParticipant[]; hasMore: boolean }> {
+    const raw = await this.t.request<any>('GET', `/api/v1/rooms/${encodeURIComponent(roomId)}/participants`)
     return {
-      members: (raw.members ?? []).map((m: any) => ({ uuid: m.uuid, muted: Boolean(m.muted) })),
+      participants: (raw.participants ?? []).map((m: any) => ({ uuid: m.uuid, muted: Boolean(m.muted) })),
       hasMore: Boolean(raw.has_more),
     }
   }
 
-  /** Fetch one member. Useful to read a mute state without listing the room. */
-  async getMember(roomId: RoomId, sessionUuid: SessionUuid): Promise<RoomMember> {
+  /** @deprecated Renamed on 2026-09-07. Use {@link RoomsResource.listParticipants}. */
+  async listMembers(roomId: RoomId): Promise<{ members: RoomParticipant[]; hasMore: boolean }> {
+    const { participants, hasMore } = await this.listParticipants(roomId)
+    return { members: participants, hasMore }
+  }
+
+  /** Fetch one participant. Useful to read a mute state without listing the room. */
+  async getParticipant(roomId: RoomId, sessionUuid: SessionUuid): Promise<RoomParticipant> {
     const raw = await this.t.request<any>(
       'GET',
-      `/api/v1/rooms/${encodeURIComponent(roomId)}/members/${encodeURIComponent(sessionUuid)}`,
+      `/api/v1/rooms/${encodeURIComponent(roomId)}/participants/${encodeURIComponent(sessionUuid)}`,
     )
     return { uuid: raw.uuid ?? sessionUuid, muted: Boolean(raw.muted) }
   }
 
+  /** @deprecated Renamed on 2026-09-07. Use {@link RoomsResource.getParticipant}. */
+  getMember(roomId: RoomId, sessionUuid: SessionUuid): Promise<RoomParticipant> {
+    return this.getParticipant(roomId, sessionUuid)
+  }
+
   /**
    * Add a session to the room. A session already in another room is moved,
-   * not rejected. Rejected with 409 `room_full` when the member cap is reached.
+   * not rejected. Rejected with 409 `room_full` when the participant cap is
+   * reached.
    */
+  addParticipant(
+    roomId: RoomId,
+    sessionUuid: SessionUuid,
+    participantOptions: { muted?: boolean } = {},
+    request?: CommandOptions,
+  ): Promise<{ roomId: RoomId; status: string }> {
+    return this.t
+      .request<any>('POST', `/api/v1/rooms/${encodeURIComponent(roomId)}/participants`, {
+        ...cmd(request),
+        body: { session_uuid: sessionUuid, muted: Boolean(participantOptions.muted) },
+      })
+      .then((raw) => ({ roomId: raw.room_id, status: raw.status }))
+  }
+
+  /** @deprecated Renamed on 2026-09-07. Use {@link RoomsResource.addParticipant}. */
   addMember(
     roomId: RoomId,
     sessionUuid: SessionUuid,
     memberOptions: { muted?: boolean } = {},
     request?: CommandOptions,
   ): Promise<{ roomId: RoomId; status: string }> {
-    return this.t
-      .request<any>('POST', `/api/v1/rooms/${encodeURIComponent(roomId)}/members`, {
-        ...cmd(request),
-        body: { session_uuid: sessionUuid, muted: Boolean(memberOptions.muted) },
-      })
-      .then((raw) => ({ roomId: raw.room_id, status: raw.status }))
+    return this.addParticipant(roomId, sessionUuid, memberOptions, request)
   }
 
-  removeMember(
+  removeParticipant(
     roomId: RoomId,
     sessionUuid: SessionUuid,
     options?: CommandOptions,
@@ -970,10 +992,19 @@ export class RoomsResource {
     return this.t
       .request<any>(
         'DELETE',
-        `/api/v1/rooms/${encodeURIComponent(roomId)}/members/${encodeURIComponent(sessionUuid)}`,
+        `/api/v1/rooms/${encodeURIComponent(roomId)}/participants/${encodeURIComponent(sessionUuid)}`,
         cmd(options),
       )
       .then((raw) => ({ roomId: raw.room_id, status: raw.status }))
+  }
+
+  /** @deprecated Renamed on 2026-09-07. Use {@link RoomsResource.removeParticipant}. */
+  removeMember(
+    roomId: RoomId,
+    sessionUuid: SessionUuid,
+    options?: CommandOptions,
+  ): Promise<{ roomId: RoomId; status: string }> {
+    return this.removeParticipant(roomId, sessionUuid, options)
   }
 
   mute(sessionUuid: SessionUuid, options?: CommandOptions) {
@@ -993,38 +1024,42 @@ export class RoomsResource {
   }
 
   /**
-   * Member volume is 1 to 9, where 5 is unchanged. Distinct from room playback
-   * volume, which is 0 to 200 on a different route.
+   * Participant volume is 1 to 9, where 5 is unchanged. Distinct from room
+   * playback volume, which is 0 to 200 on a different route.
    *
    * Both arguments are checked here rather than left to the gateway, because
    * both changed recently and both fail in ways that read as something else.
-   * `direction` was `in`/`out` until 2026-08-30; passing the old value from
-   * untyped JavaScript gets a 400 that does not say a rename happened. And the
-   * published OpenAPI still advertises 0 to 200 for `volume` on this route, so
-   * a caller who trusts the spec sends 150 and is told, correctly but
+   * `direction` has been renamed twice: `in`/`out` became
+   * `from_member`/`to_member` on 2026-08-30, and those became
+   * `from_participant`/`to_participant` on 2026-09-07. Passing a retired value
+   * from untyped JavaScript gets a 400 that does not say a rename happened. And
+   * the published OpenAPI still advertises 0 to 200 for `volume` on this route,
+   * so a caller who trusts the spec sends 150 and is told, correctly but
    * confusingly, that the maximum is 9.
    *
    * Since 2026-08-30 the outcome arrives as exactly one terminal webhook:
-   * `room.member.volume_changed` or `room.member.volume_change_failed`.
+   * `room.participant.volume_changed` or
+   * `room.participant.volume_change_failed`.
    */
-  setMemberVolume(
+  setParticipantVolume(
     sessionUuid: SessionUuid,
-    volume: MemberVolume,
+    volume: ParticipantVolume,
     direction: VolumeDirection = 'both',
     options?: CommandOptions,
   ) {
     const path = `/v1/sessions/${sessionUuid}/room/volume`
     if (!Number.isInteger(volume) || volume < 1 || volume > 9) {
       throw new VoiceValidationError(
-        `Member volume must be an integer between 1 and 9, received ${String(volume)}. ` +
+        `Participant volume must be an integer between 1 and 9, received ${String(volume)}. ` +
           'The 0-to-200 scale in the published spec belongs to room playback volume, not to this route.',
         { method: 'POST', path, status: 0, body: null },
       )
     }
-    if (direction !== 'both' && direction !== 'from_member' && direction !== 'to_member') {
+    if (direction !== 'both' && direction !== 'from_participant' && direction !== 'to_participant') {
       throw new VoiceValidationError(
-        `Volume direction must be one of to_member, from_member, both, received ${String(direction)}. ` +
-          "The 'in' and 'out' values were renamed on 2026-08-30: 'in' is now 'from_member' and 'out' is 'to_member'.",
+        `Volume direction must be one of to_participant, from_participant, both, received ${String(direction)}. ` +
+          "This field has been renamed twice: 'in'/'out' became 'from_member'/'to_member' on 2026-08-30, " +
+          "and those became 'from_participant'/'to_participant' on 2026-09-07.",
         { method: 'POST', path, status: 0, body: null },
       )
     }
@@ -1032,6 +1067,16 @@ export class RoomsResource {
       ...cmd(options),
       body: { volume, direction },
     })
+  }
+
+  /** @deprecated Renamed on 2026-09-07. Use {@link RoomsResource.setParticipantVolume}. */
+  setMemberVolume(
+    sessionUuid: SessionUuid,
+    volume: ParticipantVolume,
+    direction: VolumeDirection = 'both',
+    options?: CommandOptions,
+  ) {
+    return this.setParticipantVolume(sessionUuid, volume, direction, options)
   }
 
   // ------------------------------------------------------------ room playback
@@ -1372,7 +1417,7 @@ const MAX_PAYMENT_PROMPT_FILES = 4
  *  - A charge is only possible while the session is still connected, and an
  *    accepted charge always reports a terminal outcome even if the session ends
  *    first. Deduplicate `payment.charge.completed` by `operation_uuid`.
- *  - Secure collection and room membership are mutually exclusive: starting a
+ *  - Secure collection and room participation are mutually exclusive: starting a
  *    collection for a session that is in a room answers 409.
  *
  * Added 2026-08-31.
@@ -1497,7 +1542,41 @@ export class PaymentsResource {
           currency: charge.currency,
           provider: charge.provider,
           terminal_number: charge.terminalNumber,
+          category: charge.category,
+          customer_name: charge.customerName,
+          customer_address: charge.customerAddress,
+          ...(charge.customerEmail !== undefined ? { customer_email: charge.customerEmail } : {}),
+          ...(charge.customerPhone !== undefined ? { customer_phone: charge.customerPhone } : {}),
+          ...(charge.note !== undefined ? { note: charge.note } : {}),
         },
+      })
+      .then(toAck)
+  }
+
+  /**
+   * Abandon a collection that is still running.
+   *
+   * Added 2026-09-07, and undocumented: it appears in the OpenAPI with no
+   * changelog entry. Without it a collection could only be ended by the caller
+   * hanging up or by its own timeout, which matters because an active
+   * collection holds the session's media controls and blocks new recordings.
+   *
+   * Takes no `Idempotency-Key`: the platform does not offer one on this route.
+   */
+  cancelCardCollection(uuid: SessionUuid, options?: CommandOptions): Promise<CommandAck> {
+    return this.#cancel(uuid, 'card', options)
+  }
+
+  /** Abandon a running CVV collection. See {@link PaymentsResource.cancelCardCollection}. */
+  cancelCvvCollection(uuid: SessionUuid, options?: CommandOptions): Promise<CommandAck> {
+    return this.#cancel(uuid, 'cvv', options)
+  }
+
+  #cancel(uuid: SessionUuid, kind: 'card' | 'cvv', options?: CommandOptions): Promise<CommandAck> {
+    return this.t
+      .request<any>('DELETE', `/v1/sessions/${encodeURIComponent(uuid)}/payment/${kind}/collect`, {
+        ...cmd(options),
+        idempotencyKey: null,
       })
       .then(toAck)
   }
@@ -1531,7 +1610,7 @@ export class AppResource {
       smsIdentities: raw.sms_identities ?? [],
       limits: {
         maxRooms: raw.limits?.max_rooms,
-        maxMembersPerRoom: raw.limits?.max_members_per_room ?? null,
+        maxParticipantsPerRoom: raw.limits?.max_participants_per_room ?? null,
       },
     }
   }

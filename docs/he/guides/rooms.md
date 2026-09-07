@@ -29,7 +29,7 @@
 const { roomId } = await voice.rooms.create()
 const room = voice.room(roomId)
 
-await room.add(callerSession)      // מסתיים על room.member.joined
+await room.add(callerSession)      // מסתיים על room.participant.joined
 await room.add(agentSession)
 
 room.onTalking((sessionUuid, talking) => {
@@ -53,7 +53,7 @@ await room.add(sessionUuid)
 await room.add(sessionUuid, { muted: true })   // מצטרף מושתק, למשל מפקח
 await room.remove(sessionUuid)
 
-const members = await room.members()           // [{ uuid, muted }]
+const people = await room.participants()       // [{ uuid, muted }]
 ```
 
 שיחה שכבר נמצאת בחדר אחר **מועברת**, לא נדחית. זה נוח לתסריט "העבר את המחייג
@@ -121,7 +121,7 @@ const stop = room.onTalking((sessionUuid, talking) => {
 })
 ```
 
-זה `room.member.voice_activity_changed` עם השיחה ובוליאני. זה מה שמניע חיווי
+זה `room.participant.voice_activity_changed` עם השיחה ובוליאני. זה מה שמניע חיווי
 דיבור בממשק, וזו גם דרך זולה לזהות שרגל השתתקה מסיבות חשודות.
 
 `room.onMembershipChange((sessionUuid, joined) => ...)` מכסה הצטרפויות ועזיבות

@@ -14,8 +14,8 @@
       ],
       "body": null
     },
-    "DELETE /api/v1/rooms/{room_id}/members/{uuid}": {
-      "operationId": "removeRoomMember",
+    "DELETE /api/v1/rooms/{room_id}/participants/{uuid}": {
+      "operationId": "removeRoomParticipant",
       "params": [
         "header:Authorization*",
         "path:room_id*",
@@ -51,6 +51,24 @@
       ],
       "body": null
     },
+    "DELETE /v1/sessions/{uuid}/payment/card/collect": {
+      "operationId": "cancelSecurePaymentCardCollection",
+      "params": [
+        "header:Authorization*",
+        "header:Operation-Id",
+        "path:uuid*"
+      ],
+      "body": null
+    },
+    "DELETE /v1/sessions/{uuid}/payment/cvv/collect": {
+      "operationId": "cancelSecurePaymentCVVCollection",
+      "params": [
+        "header:Authorization*",
+        "header:Operation-Id",
+        "path:uuid*"
+      ],
+      "body": null
+    },
     "GET /.well-known/webhook-public-keys": {
       "operationId": "getWebhookPublicKeys",
       "params": [],
@@ -79,8 +97,8 @@
       ],
       "body": null
     },
-    "GET /api/v1/rooms/{room_id}/members": {
-      "operationId": "listRoomMembers",
+    "GET /api/v1/rooms/{room_id}/participants": {
+      "operationId": "listRoomParticipants",
       "params": [
         "header:Authorization*",
         "path:room_id*",
@@ -88,8 +106,8 @@
       ],
       "body": null
     },
-    "GET /api/v1/rooms/{room_id}/members/{uuid}": {
-      "operationId": "getRoomMember",
+    "GET /api/v1/rooms/{room_id}/participants/{uuid}": {
+      "operationId": "getRoomParticipant",
       "params": [
         "header:Authorization*",
         "path:room_id*",
@@ -186,8 +204,8 @@
         }
       }
     },
-    "POST /api/v1/rooms/{room_id}/members": {
-      "operationId": "addRoomMember",
+    "POST /api/v1/rooms/{room_id}/participants": {
+      "operationId": "addRoomParticipant",
       "params": [
         "header:Authorization*",
         "header:Idempotency-Key",
@@ -615,7 +633,10 @@
         "required": [
           "amount",
           "card_uuid",
+          "category",
           "currency",
+          "customer_address",
+          "customer_name",
           "cvv_uuid",
           "exp_month",
           "exp_year",
@@ -625,10 +646,16 @@
         "fields": {
           "amount": "number",
           "card_uuid": "string",
+          "category": "string",
           "currency": "string[ils]",
+          "customer_address": "string",
+          "customer_email": "string",
+          "customer_name": "string",
+          "customer_phone": "string",
           "cvv_uuid": "string",
           "exp_month": "integer",
           "exp_year": "integer",
+          "note": "string",
           "provider": "string[nedarim]",
           "terminal_number": "string"
         }
@@ -900,7 +927,7 @@
       }
     },
     "POST /v1/sessions/{uuid}/room/mute": {
-      "operationId": "muteRoomMember",
+      "operationId": "muteRoomParticipant",
       "params": [
         "header:Authorization*",
         "header:Idempotency-Key",
@@ -912,7 +939,7 @@
       }
     },
     "POST /v1/sessions/{uuid}/room/unmute": {
-      "operationId": "unmuteRoomMember",
+      "operationId": "unmuteRoomParticipant",
       "params": [
         "header:Authorization*",
         "header:Idempotency-Key",
@@ -924,7 +951,7 @@
       }
     },
     "POST /v1/sessions/{uuid}/room/volume": {
-      "operationId": "setRoomMemberVolume",
+      "operationId": "setRoomParticipantVolume",
       "params": [
         "header:Authorization*",
         "header:Idempotency-Key",
@@ -937,7 +964,7 @@
           "volume"
         ],
         "fields": {
-          "direction": "string[both,from_member,to_member]",
+          "direction": "string[both,from_participant,to_participant]",
           "volume": "integer"
         }
       }

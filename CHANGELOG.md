@@ -62,6 +62,35 @@ Nothing released yet. The package is `"private": true` and every version below
 
 ### Platform-driven
 
+- **2026-09-07** *Breaking, and unannounced:* the platform replaced "member"
+  with "participant" everywhere at once. The published spec no longer contains
+  the word: 345 occurrences of `participant`, zero of `member`. There was no
+  changelog entry.
+
+  Verified live. `/api/v1/rooms/{room_id}/members` and its three siblings all
+  answer `No route matches this path`; `/participants` answers normally. The
+  payloads moved with them (`participant_count`, `participants`,
+  `max_participants_per_room`), the errors did (`Participant not found in this
+  room`), and so did the seven `room.member.*` event names.
+
+  The library follows, because staying on "member" would leave every one of its
+  names contradicting the platform's own events and error messages. Every
+  renamed method and type keeps a deprecated alias pointing at the new one, and
+  `room.member.*` stays parseable, so an existing caller upgrades without
+  editing anything and a delivery caught mid-rename still arrives typed.
+- **2026-09-07** *Breaking:* a `nedarim` charge requires `category`,
+  `customer_name` and `customer_address`. The previous body is now rejected
+  outright. `customer_email`, `customer_phone` and `note` were added as
+  optional, and are omitted from the request rather than sent as null.
+- **2026-09-07** *Undocumented:* `DELETE /v1/sessions/{uuid}/payment/card/collect`
+  and the CVV equivalent abandon a running collection. They appear in the spec
+  with no changelog entry. Worth having: an active collection holds the
+  session's media controls, so before this the only ways out were the caller
+  hanging up or the timeout expiring.
+- **2026-09-07** `direction` on the participant volume route was renamed a
+  second time in eight days: `from_member`/`to_member` became
+  `from_participant`/`to_participant`, having been `in`/`out` until 2026-08-30.
+  Rejected outright rather than silently misread, at both steps.
 - **2026-09-04** *Platform bug, worked around:* a `503` refusing new session
   admission registers the idempotency key before declining it. Observed live
   while admission was closed: the `503` arrived with `Retry-After: 5`, no
