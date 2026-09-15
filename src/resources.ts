@@ -490,6 +490,10 @@ export class PlaybackResource {
    *
    * Seeking is relative, not absolute. There is deliberately no `seek(ms)`:
    * the platform treats zero as a one-second forward jump, which is a trap.
+   *
+   * Only finite playback can be sought. Seeking a hosted `type: 'stream'`
+   * answers `400 invalid_request` as of 2026-09-13; before that it was admitted
+   * and then quietly did nothing, which is the worse of the two.
    */
   async seekForward(uuid: SessionUuid, ms: number, options?: CommandOptions): Promise<CommandAck> {
     return this.#seek(uuid, Math.abs(assertNonZero(ms)), options)

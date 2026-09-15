@@ -361,6 +361,10 @@ export function errorFromResponse(context: VoiceErrorContext & { operationId?: s
         : new VoiceConflictError(message, context)
     case 400:
     case 405:
+    // 406 since 2026-09-10: asking for `text/event-stream` without also
+    // allowing JSON. This client always sends `Accept: application/json`, so it
+    // is here for a caller who overrode the header rather than for us.
+    case 406:
     case 413:
     case 415:
     case 422:

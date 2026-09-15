@@ -27,7 +27,15 @@ export interface TransportOptions {
   fetch?: typeof fetch
   /** Called for every completed attempt. Useful for logging and metrics. */
   onRequest?: (record: RequestRecord) => void
-  /** Extra headers on every request. Cannot override auth or correlation headers. */
+  /**
+   * Extra headers on every request.
+   *
+   * `Authorization`, `Accept`, `Content-Type`, `Operation-Id` and
+   * `Idempotency-Key` are applied after these and win, so they cannot be
+   * overridden from here. `Accept` in particular stays `application/json`
+   * whatever you pass: since 2026-09-10 asking only for `text/event-stream`
+   * answers `406`, and this client has no other representation to read.
+   */
   headers?: Record<string, string>
 }
 

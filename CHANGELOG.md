@@ -62,6 +62,33 @@ surface, and a wrong unit on the charge amount was corrected here.
 
 ### Platform-driven
 
+- **2026-09-14** *Platform regression, now fixed, worth knowing about:* between
+  2026-09-08 04:19 Israel time and 2026-09-14, a WebSocket session that joined a
+  room could be ended about two seconds later. The join was accepted with
+  `status: "joining"` and no HTTP error; the session simply reported
+  `session.ended` with `hangup_cause: completed` and `duration_seconds: 0`.
+  Nothing in this library needed changing, and nothing here could have detected
+  it, but it is exactly the flow an AI agent uses - a standalone session joined
+  to a room with the call - so a test that failed inexplicably in that window
+  probably failed for this reason rather than for anything in your code.
+- **2026-09-13** Seeking a hosted `type: 'stream'` playback answers
+  `400 invalid_request`. It used to be admitted and then quietly do nothing,
+  which is the worse of the two. Documented on `seekForward`/`seekBack`.
+- **2026-09-10** A request whose `Accept` asks for `text/event-stream` without
+  also permitting JSON answers `406`. This client cannot reach that state: the
+  transport applies `Accept: application/json` after any caller-supplied
+  headers, so it always wins, which checking the live gateway confirmed. `406`
+  is nonetheless classified as a `VoiceValidationError` rather than left as a
+  bare `VoiceError`, because a status the platform sends with
+  `code: invalid_request` should not be the one kind of request problem that
+  arrives unclassified. The header precedence is now documented on
+  `TransportOptions.headers`, since silently ignoring a header you were handed
+  is worth saying out loud.
+- **2026-09-15** `Idempotency-Key` became an accepted header on four more
+  routes: deleting a room, cancelling a DTMF collection, stopping a room
+  recording, and - oddly - fetching one room participant. Additive, and the
+  transport already sent it on every non-GET mutation. The published spec also
+  prefixed every `operationId` with its tag, which changes nothing on the wire.
 - **2026-09-07** *Fixed, and it was ours:* `charge()` documented `amount` as the
   currency's smallest unit - agorot for `ils` - and required a whole number. The
   platform's field is **major currency units**: `18` is eighteen shekels. A

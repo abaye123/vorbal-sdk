@@ -14,6 +14,7 @@ import {
   VoiceNotFoundError,
   VoiceRequestInProgressError,
   VoiceRouteNotFoundError,
+  VoiceValidationError,
 } from '../src/index.js'
 
 /**
@@ -1277,6 +1278,26 @@ describe('a withdrawn route is not an expired session', () => {
       .sessions.answer('sess-1')
       .catch((e: unknown) => e)
     expect(other).not.toBeInstanceOf(VoiceRequestInProgressError)
+  })
+
+  it('treats a 406 as a request problem rather than an unclassified failure', async () => {
+    /*
+     * Since 2026-09-10 the platform answers 406 when Accept asks for
+     * text/event-stream without also allowing JSON. The transport applies
+     * Accept: application/json after any caller-supplied headers, so it cannot
+     * reach that state - verified against the live gateway. This classifies the
+     * status anyway, because one the platform sends with code invalid_request
+     * should not be the only request problem that arrives unclassified.
+     */
+    const error = await clientThatFails(406, {
+      message: 'Requested response format is not supported; use application/json',
+      code: 'invalid_request',
+    })
+      .sessions.answer('sess-1')
+      .catch((e: unknown) => e)
+
+    expect(error).toBeInstanceOf(VoiceValidationError)
+    expect((error as VoiceValidationError).message).toMatch(/use application\/json/)
   })
 
   it('stays a plain not-found if the platform rewords the message', async () => {
