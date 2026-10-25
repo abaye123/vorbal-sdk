@@ -10,6 +10,92 @@ note which changes were forced by the platform. Those are the ones worth reading
 twice: a platform-driven change can be breaking for you even when it is only a
 patch here.
 
+## [0.3.0] - 2026-10-26
+
+Six weeks of platform changes, from 2026-09-16 to 2026-10-22. Breaking only at
+the type level: the recording options the types stopped admitting never worked
+on the live gateway. Every claim below marked *verified* was checked against
+`api.vorbal.dev` on 2026-10-26.
+
+### Added
+
+- `VoiceQuotaExceededError` for `429 resource_limit_exceeded`, a spent monthly
+  quota (2026-10-18). It is deliberately **not** a `VoiceRateLimitError` and is
+  not retried: a rate limit clears in seconds, this one clears when the month
+  turns over. Before this release the transport retried it as a rate limit, and
+  caller code that sleeps and retries on rate limits would have spun on it until
+  the month ended.
+- `VoiceRecordingLimitError` for `409 concurrent_recording_limit_reached`, a
+  fifth concurrent recording on one Session (2026-10-18).
+- `smsQuotaUnits(text)`: the SMS quota counts one unit per 70 Unicode code
+  points since 2026-10-18, not one per message, so 71 characters cost two.
+- `AppLimits` gained `monthlyCallMinutes`, `monthlyDialAttempts`,
+  `monthlyMessages` and `maxConcurrentDialSetups`. For every monthly quota `0`
+  now means unlimited. `maxConcurrentDialSetups` is `null` when absent, which it
+  is today: the spec has required it since 2026-10-21, but the live response
+  does not carry it (*verified*).
+- `DialOptions.trunkId` and `DialOptions.callerIdSessionUuid` (2026-10-21).
+  **The live gateway still rejects both** with
+  `422 The "<field>" field is not allowed` (*verified*: a wrongly typed known
+  field answers with that field's own constraint, these answer "not allowed").
+  They are sent only when set, so existing dials are unaffected.
+- `PlayStream.format`, `'aac' | 'hls'`, on session and room playback. The
+  gateway accepts it since 2026-09-30 (*verified*).
+- `PlaybackFileEndedEvent` (`playback.file.ended`) and
+  `RoomPlaybackFileEndedEvent` (`room.playback.file.ended`), one per finite
+  file that started, before the operation's terminal event (2026-10-18).
+- `VoiceError.supportId`, the opaque `support_id` on a `500 internal_error`,
+  which is what support asks for. `internal_error` joins `VoiceErrorCode`.
+
+### Changed
+
+- **Breaking (types):** `RecordingChannels` is `'mono'` and
+  `RecordingDirection` is `'both'`. The platform withdrew `stereo`,
+  `session_in` and `session_out` from its documentation on 2026-09-22, saying
+  they had never been supported, and the gateway rejects all three with `400`
+  (*verified*). Code that passed them always failed at runtime; it now fails
+  at compile time instead.
+- `SessionDetails` gained `state`, the name the detail endpoint actually uses
+  per the platform's 2026-09-22 correction. `status` is kept, deprecated, and
+  filled from whichever name arrives.
+- `PLATFORM_EVENT_NAMES` follows the published catalogue: 41 names, adding the
+  two `file.ended` events and dropping `message.queued`, which acceptance no
+  longer emits. `message.queued` stays in `KNOWN_EVENT_NAMES` and its type is
+  deprecated, so a late retry still arrives typed.
+- The contract check reads the spec from `docs.vorbal.dev`, where the docs moved
+  from `voice-platform.docs.buildwithfern.com`. The fingerprint was regenerated:
+  `Authorization` left every operation's parameter list for a `bearerAppAuth`
+  security scheme, which reindexed every parameter but changed nothing on the
+  wire.
+
+### Platform-driven, no code change needed
+
+- **2026-10-21** Outbound starts are paced per route: a `202` from `dial` no
+  longer means the far end is ringing. A dial beyond the application's setup
+  cap (default 1) or with every eligible route saturated answers `529` with
+  `Retry-After: 5`, which the transport already honours. No matching route at
+  all answers `503`. Whether that 503 consumes the idempotency key the way the
+  2026-09-04 admission 503 did is not known; the transport still rotates the key
+  only on a 503 that names a wait.
+- **2026-10-19** `websocket.connected`, and a WebSocket Session's move to
+  `answered`, now wait for your server to accept the handshake. A Session that
+  never connects ends with `answered: false`. Not re-verified here: on
+  2026-08-31 no `websocket.*` webhook was delivered at all.
+- **2026-10-18** A fresh join while a Session is still joining a Room answers
+  `409 conflict` even with a new key; replay the original request instead.
+- **2026-10-13** SMS after the provider switch stays `queued`/`pending` and
+  closes as `unknown` after 72 hours, with no `message.sent`. Do not resend on
+  `unknown`.
+- **2026-10-04** `interrupt_digits` on session playback, added on 2026-10-02,
+  was withdrawn two days later and is rejected (*verified*). This library never
+  shipped it. Stop playback yourself on `dtmf.received`.
+- **2026-09-29** Answering an already answered call answers `409`.
+- **2026-09-22** Fax and the `/v1/files` uploads, added on 2026-09-16, were
+  withdrawn. This library never shipped them. Room playback no longer reports
+  `waiting`, a value this library never modelled.
+- **2026-09-17** Recording URLs moved to `recordings.vorbal.dev` on port 443.
+  The library reads URLs from events and never builds them, so nothing changed.
+
 ## [0.2.1] - 2026-09-15
 
 No schema changes on the platform in eight days. Three behavioural ones, and a

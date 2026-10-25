@@ -76,8 +76,15 @@ export interface SessionSummary {
   createdAt: Timestamp
 }
 
-export interface SessionDetails extends Omit<SessionSummary, 'state'> {
-  /** The detail endpoint names this field `status` rather than `state`. */
+export interface SessionDetails extends SessionSummary {
+  /**
+   * The same value as {@link SessionSummary.state}.
+   *
+   * @deprecated The platform corrected its own documentation on 2026-09-22:
+   * the detail endpoint names this field `state`, like the list does. Read
+   * `state`. This is kept, filled from whichever name arrived, so code written
+   * against the old description keeps working.
+   */
   status: SessionState
 }
 
@@ -104,6 +111,22 @@ export interface DialOptions {
   ringTimeoutSec: number
   /** Post-answer cap on total call length. */
   maxDurationSec: number
+  /**
+   * Pin the call to one outbound route instead of letting the platform pick
+   * the cheapest one with capacity. A pinned dial never falls back: if that
+   * route is saturated the dial fails with `529`.
+   *
+   * Documented on 2026-10-21. **On 2026-10-26 the live gateway still rejected
+   * it** with `422 The "trunk_id" field is not allowed`, so it is only sent
+   * when you set it, and setting it today fails the dial.
+   */
+  trunkId?: string
+  /**
+   * Present the caller ID of a live inbound phone Session owned by the same
+   * application, for example to forward a call while showing the original
+   * caller. Same deployment status as {@link DialOptions.trunkId}.
+   */
+  callerIdSessionUuid?: SessionUuid
 }
 
 /**
@@ -151,7 +174,15 @@ export interface PlayFiles {
 export interface PlayStream {
   type: 'stream'
   url: string
+  /**
+   * Omit to let the platform detect it. Accepted since 2026-09-30; before
+   * that the gateway rejected the field with `400` despite documenting it.
+   */
+  format?: StreamFormat
 }
+
+/** The two hosted live formats: a raw AAC stream, or an HLS playlist. */
+export type StreamFormat = 'aac' | 'hls'
 
 /**
  * Indefinite silence. Useful to hold the line open.
@@ -274,14 +305,24 @@ export type DtmfSequenceItem =
 
 // ---------------------------------------------------------------- recording
 
-/** `stereo` puts each leg on its own channel, so speakers can be told apart. */
-export type RecordingChannels = 'mono' | 'stereo'
+/**
+ * Only `mono` is accepted.
+ *
+ * `stereo` was documented until 2026-09-22, when the platform corrected the
+ * documentation rather than the gateway: it had never been supported. Verified
+ * live on 2026-10-26, `stereo` answers
+ * `400 The "channels" field must be one of: mono`. The type was narrowed to
+ * match, so the mistake fails at compile time instead of on a live call.
+ */
+export type RecordingChannels = 'mono'
 
 /**
- * Which legs to capture. `session_in` is what the far end says, `session_out`
- * is what the platform plays to them, `both` is the mix.
+ * Only `both`, the mix of what the far end says and what is played to them.
+ *
+ * `session_in` and `session_out` were withdrawn from the documentation with
+ * `stereo` and for the same reason; both answer `400` live.
  */
-export type RecordingDirection = 'both' | 'session_in' | 'session_out'
+export type RecordingDirection = 'both'
 
 /**
  * How to record.
@@ -528,7 +569,12 @@ export interface SendMessageOptions {
   from: string
   /** E.164 with a leading `+`. */
   to: E164
-  /** 1 to 1600 characters. Segmentation is the platform's problem, not yours. */
+  /**
+   * 1 to 1600 characters. Segmentation on the network is the platform's
+   * problem, but the monthly quota is yours: since 2026-10-18 a message
+   * consumes one unit per 70 characters, so 71 characters cost two. See
+   * `smsQuotaUnits`.
+   */
   text: string
 }
 
@@ -627,10 +673,33 @@ export interface ChargeOptions {
 
 // ------------------------------------------------------------ app configuration
 
+/**
+ * The application's limits. For every monthly quota, `0` means unlimited, not
+ * none: that changed on 2026-10-18, when `0` stopped meaning "the default of
+ * 10,000". Usage is counted either way.
+ */
 export interface AppLimits {
   maxRooms: number
   /** Null when the platform imposes no per-room cap on this app. */
   maxParticipantsPerRoom: number | null
+  /** Connected minutes per calendar month, inbound and outbound together. */
+  monthlyCallMinutes: number
+  /** Outbound dial attempts per calendar month. */
+  monthlyDialAttempts: number
+  /**
+   * SMS quota units per calendar month, counted in `Asia/Jerusalem`. A unit is
+   * 70 characters, not one message: see `smsQuotaUnits`. Default 3,000.
+   */
+  monthlyMessages: number
+  /**
+   * Outbound calls that may be pending or ringing at once, across all routes.
+   * Default 1; `0` means unlimited. A dial beyond it answers `529` with
+   * `Retry-After: 5`, and the platform does not queue it.
+   *
+   * Null when the response leaves it out. The spec has required it since
+   * 2026-10-21, but the live gateway was not sending it on 2026-10-26.
+   */
+  maxConcurrentDialSetups: number | null
 }
 
 /**

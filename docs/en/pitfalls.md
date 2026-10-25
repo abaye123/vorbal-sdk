@@ -474,6 +474,18 @@ Room count (100 per app) returns **403**. Room participants (250 per room) retur
 **409 room_full**. Neither carries `Retry-After`, and neither clears by waiting:
 you have to free a slot.
 
+Since 2026-10-18 there are two more of the same kind. A fifth concurrent
+recording on one Session is **409 concurrent_recording_limit_reached**
+(`VoiceRecordingLimitError`): stop one, wait for its `recording.ended`, and retry
+with a new idempotency key. And a spent monthly quota is
+**429 resource_limit_exceeded** (`VoiceQuotaExceededError`). That one is the
+trap: it shares its status with a rate limit but clears only when the month turns
+over in `Asia/Jerusalem`. The library files it under its own class, which is
+deliberately not a `VoiceRateLimitError` and is not retried, so a catch block
+that sleeps and retries on rate limits does not spin on it for weeks. The SMS
+quota counts one unit per 70 characters, not one per message; `smsQuotaUnits`
+tells you the cost before you send.
+
 ---
 
 ## Ring timeout starts before the phone rings

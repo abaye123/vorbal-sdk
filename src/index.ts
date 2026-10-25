@@ -28,6 +28,7 @@ export {
   // reaches the routes that still exist.
   WebhookConfigResource,
   uploadPushedAudio,
+  smsQuotaUnits,
 } from './resources.js'
 export { COLLECT_DEFAULTS, DEFAULT_KEY_DURATION_MS, RECORDING_DEFAULTS } from './resources.js'
 export type {
@@ -49,9 +50,11 @@ export {
   VoiceRouteNotFoundError,
   VoiceConflictError,
   VoiceRoomFullError,
+  VoiceRecordingLimitError,
   VoiceRequestInProgressError,
   VoiceValidationError,
   VoiceRateLimitError,
+  VoiceQuotaExceededError,
   VoiceUnavailableError,
   VoicePlaybackSourceError,
   VoiceConnectionError,
@@ -84,6 +87,7 @@ export type {
   VoiceEvent,
   VoiceEventName,
   EventOf,
+  PlaybackFileEndReason,
   WebsocketFailureReason,
   /** @deprecated Use `WebsocketFailureReason`. */
   RelayFailureReason,
@@ -108,6 +112,7 @@ export type {
   PaymentCvvCollectedEvent,
   PaymentCvvCollectionStartedEvent,
   PlaybackFailedEvent,
+  PlaybackFileEndedEvent,
   PlaybackStartedEvent,
   PlaybackStoppedEvent,
   RecordingBecameAvailableEvent,
@@ -137,6 +142,7 @@ export type {
   RoomParticipantVolumeChangedEvent,
   RoomPlaybackEndedEvent,
   RoomPlaybackFailedEvent,
+  RoomPlaybackFileEndedEvent,
   SessionAnsweredEvent,
   SessionCreatedEvent,
   SessionEarlyMediaStartedEvent,

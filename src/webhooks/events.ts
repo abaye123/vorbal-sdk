@@ -158,6 +158,31 @@ export interface PlaybackStoppedEvent extends EventBase {
   durationMs?: number
 }
 
+/**
+ * One file of a finite playlist finished or was stopped part way through.
+ *
+ * Added 2026-10-18. Fires once per file that actually started, single-file
+ * requests included, and always before the operation's terminal
+ * `playback.stopped` or `playback.failed`. A file that failed or never started
+ * has none, and silence, live streams and pushed audio never emit it. Use it to
+ * follow progress through a playlist; the terminal event is still what says
+ * how the operation ended.
+ */
+export interface PlaybackFileEndedEvent extends EventBase {
+  event: 'playback.file.ended'
+  sessionUuid: SessionUuid
+  /** The original play command's id, including when a later stop ended the file. */
+  operationUuid: OperationId
+  /** Zero-based index into the `urls` of the play request. */
+  fileIndex: number
+  /** The URL as you supplied it. */
+  url: string
+  reason: PlaybackFileEndReason
+}
+
+/** `stopped` means playback was stopped while this file was playing. */
+export type PlaybackFileEndReason = 'completed' | 'stopped' | (string & {})
+
 export interface PlaybackFailedEvent extends EventBase {
   event: 'playback.failed'
   sessionUuid: SessionUuid
@@ -332,6 +357,21 @@ export interface RoomPlaybackEndedEvent extends EventBase {
   operationUuid: OperationId
   urls: string[]
   reason: string
+}
+
+/**
+ * The room counterpart of {@link PlaybackFileEndedEvent}, added the same day.
+ *
+ * With `loop: true` every completed repeat fires it again for the same
+ * `fileIndex`, so it is not a count of distinct files.
+ */
+export interface RoomPlaybackFileEndedEvent extends EventBase {
+  event: 'room.playback.file.ended'
+  roomId: RoomId
+  operationUuid: OperationId
+  fileIndex: number
+  url: string
+  reason: PlaybackFileEndReason
 }
 
 export interface RoomPlaybackFailedEvent extends EventBase {
@@ -643,7 +683,14 @@ interface MessageEventBase extends EventBase {
   direction: 'outbound' | (string & {})
 }
 
-/** The provider positively acknowledged queueing the message. */
+/**
+ * The provider positively acknowledged queueing the message.
+ *
+ * @deprecated No longer emitted. Acceptance has emitted no webhook since the
+ * `202` itself started reporting `sending_status: "queued"`, and on 2026-09-22
+ * the name left the platform's event catalogue along with fax, the last thing
+ * that sent it. Still parsed, so a late retry arrives typed.
+ */
 export interface MessageQueuedEvent extends MessageEventBase {
   event: 'message.queued'
   from: string
@@ -704,6 +751,7 @@ export type VoiceEvent =
   | PaymentCvvCollectedEvent
   | PaymentChargeCompletedEvent
   | PlaybackStartedEvent
+  | PlaybackFileEndedEvent
   | PlaybackStoppedEvent
   | PlaybackFailedEvent
   | RecordingBecameAvailableEvent
@@ -720,6 +768,7 @@ export type VoiceEvent =
   | RoomParticipantVolumeChangedEvent
   | RoomParticipantVolumeChangeFailedEvent
   | RoomParticipantVoiceActivityEvent
+  | RoomPlaybackFileEndedEvent
   | RoomPlaybackEndedEvent
   | RoomPlaybackFailedEvent
   | MessageQueuedEvent
@@ -754,7 +803,9 @@ export type EventOf<N extends VoiceEventName> = Extract<VoiceEvent, { event: N }
  * Not assembled by hand: this is the `blocked_webhook_events` enum from
  * `GET /api/v1/app`, which is the only authoritative list the platform
  * publishes - it is the set of names it will let an application block, so it
- * cannot drift from the set it emits. Read from the live API on 2026-08-31.
+ * cannot drift from the set it emits. Read from the live API on 2026-08-31,
+ * and from the published schema on 2026-10-26, when the two `file.ended`
+ * events joined it and `message.queued` was gone from it.
  *
  * Two absences are worth knowing about. There is no `websocket_relay.*` in it
  * at all, which is what settles the 2026-08-24 rename. And there is no
@@ -777,6 +828,7 @@ export const PLATFORM_EVENT_NAMES = [
   'payment.cvv.collection_started',
   'payment.cvv.collected',
   'payment.charge.completed',
+  'playback.file.ended',
   'playback.started',
   'playback.stopped',
   'playback.failed',
@@ -794,9 +846,9 @@ export const PLATFORM_EVENT_NAMES = [
   'room.participant.volume_changed',
   'room.participant.volume_change_failed',
   'room.participant.voice_activity_changed',
+  'room.playback.file.ended',
   'room.playback.ended',
   'room.playback.failed',
-  'message.queued',
   'message.sent',
   'message.delivery_status',
   'websocket.connected',
@@ -838,6 +890,9 @@ export const DEPRECATED_EVENT_ALIASES = {
  */
 export const KNOWN_EVENT_NAMES = [
   ...PLATFORM_EVENT_NAMES,
+  // Retired from the catalogue rather than renamed, so it has no alias to
+  // point at, but a retry already in flight should still arrive typed.
+  'message.queued',
   ...(Object.keys(DEPRECATED_EVENT_ALIASES) as (keyof typeof DEPRECATED_EVENT_ALIASES)[]),
 ] as const satisfies readonly VoiceEventName[]
 

@@ -18,6 +18,7 @@ import type {
   OperationId,
   PaymentCollectOptions,
   PlaybackSource,
+  PlayStream,
   PushMediaFormat,
   PushPlaybackAck,
   RecordingChannels,
@@ -135,9 +136,13 @@ export class SessionsResource {
 
   async get(uuid: SessionUuid): Promise<SessionDetails> {
     const raw = await this.t.request<any>('GET', `/v1/sessions/${encodeURIComponent(uuid)}`)
+    // `state` is the documented name; `status` is what this library used to
+    // read, and is kept as a fallback in case a deployment still sends it.
+    const state = raw.state ?? raw.status
     return {
       sessionUuid: raw.session_uuid,
-      status: raw.status,
+      state,
+      status: state,
       type: raw.type,
       callerId: raw.caller_id ?? null,
       did: raw.did ?? null,
@@ -209,6 +214,13 @@ export class SessionsResource {
    * Place an outbound call. Returns as soon as the dial is admitted; progress
    * arrives through `session.ringing_started`, `session.answered` and
    * `session.ended`.
+   *
+   * Since 2026-10-21 admission says even less than it did: the platform paces
+   * call starts per route, so a `202` does not mean the far end is ringing yet.
+   * A dial beyond the application's concurrent setup cap, or with every
+   * eligible route saturated, answers `529` with `Retry-After: 5`, which the
+   * transport honours. A dial for which no route matches the caller ID and
+   * destination price at all answers `503`; that is configuration, not load.
    */
   async dial(options: DialOptions, request?: CommandOptions): Promise<DialAck> {
     const raw = await this.t.request<any>('POST', '/v1/sessions:dial', {
@@ -218,6 +230,11 @@ export class SessionsResource {
         from: options.from,
         ring_timeout_sec: options.ringTimeoutSec,
         max_duration_sec: options.maxDurationSec,
+        // Sent only when set: the live gateway rejected both on 2026-10-26.
+        ...(options.trunkId !== undefined ? { trunk_id: options.trunkId } : {}),
+        ...(options.callerIdSessionUuid !== undefined
+          ? { caller_id_session_uuid: options.callerIdSessionUuid }
+          : {}),
       },
     })
     return { sessionUuid: raw.session_uuid, status: raw.status }
@@ -353,6 +370,15 @@ function toAck(raw: any): CommandAck {
   return ack
 }
 
+/** Shared by session and room playback, which take the same stream body. */
+function streamBody(source: PlayStream): Record<string, unknown> {
+  return {
+    type: 'stream',
+    url: source.url,
+    ...(source.format !== undefined ? { format: source.format } : {}),
+  }
+}
+
 // ------------------------------------------------------------------ playback
 
 export class PlaybackResource {
@@ -376,7 +402,7 @@ export class PlaybackResource {
             ...(source.offsetMs !== undefined ? { offset_ms: source.offsetMs } : {}),
           }
         : source.type === 'stream'
-          ? { type: 'stream', url: source.url }
+          ? streamBody(source)
           : { type: 'silence' }
 
     if (source.type === 'files') {
@@ -1099,7 +1125,7 @@ export class RoomsResource {
             loop: 'loop' in source ? Boolean(source.loop) : false,
             ...(source.offsetMs !== undefined ? { offset_ms: source.offsetMs } : {}),
           }
-        : { type: 'stream', url: source.url }
+        : streamBody(source)
     return this.t
       .request<any>('POST', `/api/v1/rooms/${encodeURIComponent(roomId)}/playback/play`, {
         ...cmd(options),
@@ -1353,9 +1379,18 @@ export class MessagesResource {
    * is why {@link IdempotentCommandOptions} does not let you switch it off. The
    * transport supplies one for every mutation, so there is nothing to do.
    *
-   * The response only confirms that the platform took the message. Whether it
-   * reached anybody arrives later as `message.queued`, then `message.sent`, and
-   * finally `message.delivery_status`.
+   * The response only confirms that the provider queued the message, and
+   * acceptance emits no webhook. Later progress arrives as `message.sent` and
+   * `message.delivery_status`, either of which may be skipped.
+   *
+   * Since the provider switch of 2026-10-13 that later progress does not
+   * arrive at all: new messages stay `queued`/`pending` until monitoring closes
+   * them as `unknown` after 72 hours. `unknown` is not a failure, so do not
+   * resend on it.
+   *
+   * Each message consumes {@link smsQuotaUnits} of the monthly quota. Once that
+   * cannot cover the whole message, the send fails with
+   * `VoiceQuotaExceededError` and nothing is submitted or counted.
    */
   async send(message: SendMessageOptions, options?: IdempotentCommandOptions): Promise<SmsMessage> {
     const raw = await this.t.request<any>('POST', '/v1/messages', {
@@ -1380,6 +1415,19 @@ export class MessagesResource {
     const raw = await this.t.request<any>('GET', '/v1/messages')
     return (raw.messages ?? []).map(toSmsMessage)
   }
+}
+
+/**
+ * How many units of `limits.monthlyMessages` one message consumes.
+ *
+ * One unit per 70 characters or part thereof, counting Unicode code points
+ * for every alphabet, so Hebrew costs the same as Latin and an emoji counts
+ * once. 70 characters cost one unit, 71 cost two, 1,600 cost 23. This is the
+ * platform's accounting since 2026-10-18, not the carrier's segmentation, so
+ * it says nothing about how many SMS the recipient's phone receives.
+ */
+export function smsQuotaUnits(text: string): number {
+  return Math.ceil([...text].length / 70)
 }
 
 function toSmsMessage(raw: any): SmsMessage {
@@ -1627,6 +1675,10 @@ export class AppResource {
       limits: {
         maxRooms: raw.limits?.max_rooms,
         maxParticipantsPerRoom: raw.limits?.max_participants_per_room ?? null,
+        monthlyCallMinutes: raw.limits?.monthly_call_minutes,
+        monthlyDialAttempts: raw.limits?.monthly_dial_attempts,
+        monthlyMessages: raw.limits?.monthly_messages,
+        maxConcurrentDialSetups: raw.limits?.max_concurrent_dial_setups ?? null,
       },
     }
   }

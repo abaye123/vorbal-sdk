@@ -648,18 +648,20 @@ describe('recordings are addressable resources', () => {
     expect(RECORDING_DEFAULTS).toEqual({ channels: 'mono', direction: 'both' })
   })
 
-  it('never overwrites a channel layout the caller chose', async () => {
+  it('passes the remaining recording options through', async () => {
+    // `stereo`, `session_in` and `session_out` used to be exercised here. They
+    // never worked and the types no longer admit them, verified 2026-10-26.
     const { client, calls } = clientThatCaptures()
     await client.recording.start('sess-1', {
-      channels: 'stereo',
-      direction: 'session_in',
+      channels: 'mono',
+      direction: 'both',
       includeGaps: true,
       startOnlyAfterAnswer: true,
     })
 
     expect(calls[0]!.body).toMatchObject({
-      channels: 'stereo',
-      direction: 'session_in',
+      channels: 'mono',
+      direction: 'both',
       include_gaps: true,
       start_only_after_answer: true,
     })
@@ -839,7 +841,13 @@ describe('app configuration', () => {
       inboundPhoneNumbers: ['+972500000000'],
       outboundCallerIds: ['+972500000001'],
       smsIdentities: [],
-      limits: { maxRooms: 10, maxParticipantsPerRoom: null },
+      limits: {
+        maxRooms: 10,
+        maxParticipantsPerRoom: null,
+        // Absent from this fixture, and so absent from the result, apart from
+        // the one limit the library reports as null when it is missing.
+        maxConcurrentDialSetups: null,
+      },
     })
   })
 
@@ -1118,7 +1126,8 @@ describe('the event catalogue', () => {
     /*
      * `blocked_webhook_events` is the only authoritative list the platform
      * publishes: the names it lets you block cannot drift from the ones it
-     * emits. Taken from that enum, 40 names as of 2026-09-07.
+     * emits. Taken from that enum, 40 names as of 2026-09-07 and 41 as of
+     * 2026-10-26: the two `file.ended` events joined and `message.queued` left.
      *
      * It grew by two that day without a changelog entry. The
      * collection_started pair had been missing here since the payments surface
@@ -1126,7 +1135,12 @@ describe('the event catalogue', () => {
      * them before sending digits - and an event the library does not know
      * arrives as an UnknownEvent that `waitFor` cannot be typed against.
      */
-    expect(PLATFORM_EVENT_NAMES).toHaveLength(40)
+    expect(PLATFORM_EVENT_NAMES).toHaveLength(41)
+    expect(PLATFORM_EVENT_NAMES).toContain('playback.file.ended')
+    expect(PLATFORM_EVENT_NAMES).toContain('room.playback.file.ended')
+    expect(PLATFORM_EVENT_NAMES as readonly string[]).not.toContain('message.queued')
+    // Retired, not forgotten: a late retry must still arrive typed.
+    expect(KNOWN_EVENT_NAMES).toContain('message.queued')
     expect(PLATFORM_EVENT_NAMES).toContain('payment.card.collection_started')
     expect(PLATFORM_EVENT_NAMES).toContain('payment.cvv.collection_started')
     expect(PLATFORM_EVENT_NAMES).toContain('session.held')
@@ -1156,8 +1170,10 @@ describe('the event catalogue', () => {
       expect(KNOWN_EVENT_NAMES as readonly string[]).toContain(old)
     }
     expect(Object.keys(DEPRECATED_EVENT_ALIASES).filter((n) => n.startsWith('room.member.'))).toHaveLength(7)
+    // Plus one retired name, `message.queued`, which left the catalogue on
+    // 2026-09-22 with no successor to alias it to.
     expect(KNOWN_EVENT_NAMES).toHaveLength(
-      PLATFORM_EVENT_NAMES.length + Object.keys(DEPRECATED_EVENT_ALIASES).length,
+      PLATFORM_EVENT_NAMES.length + Object.keys(DEPRECATED_EVENT_ALIASES).length + 1,
     )
   })
 })

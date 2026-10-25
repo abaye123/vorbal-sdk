@@ -18,7 +18,17 @@ export type VoiceErrorCode =
   | 'rate_limited'
   | 'playback_source_error'
   | 'unavailable'
+  /** The documented code on a `500` since at least 2026-10. Carries `support_id`. */
+  | 'internal_error'
+  /** What this library reports when a failure arrived with no `code` at all. */
   | 'internal'
+  /**
+   * A monthly quota is exhausted. A `429`, but not a rate limit: waiting
+   * seconds will not clear it. See {@link VoiceQuotaExceededError}.
+   */
+  | 'resource_limit_exceeded'
+  /** A fifth concurrent Session recording. See {@link VoiceRecordingLimitError}. */
+  | 'concurrent_recording_limit_reached'
   /**
    * The `Authorization` header is missing or is not `Bearer <app_uuid>:<key>`.
    * Arrives as a 400, not a 401. See {@link VoiceAuthError}.
@@ -45,6 +55,11 @@ export interface VoiceErrorBody {
   retry_after?: number
   /** Present on `playback_source_error`. See {@link PlaybackSourceDetail}. */
   detail?: PlaybackSourceDetail
+  /**
+   * Opaque reference on a `500 internal_error`. Quote it to support; do not
+   * parse it.
+   */
+  support_id?: string
 }
 
 /** Why the gateway could not admit one of the audio sources you supplied. */
@@ -120,6 +135,11 @@ export class VoiceError extends Error {
     this.operationId = context.operationId ?? null
   }
 
+  /** The opaque `support_id` of a `500`, or null when the platform sent none. */
+  get supportId(): string | null {
+    return typeof this.body?.support_id === 'string' ? this.body.support_id : null
+  }
+
   /** True when retrying the identical request has a realistic chance. */
   get retryable(): boolean {
     return this.status === 429 || this.status === 503 || this.status === 502 || this.status === 529
@@ -172,6 +192,17 @@ export class VoiceConflictError extends VoiceError {}
 export class VoiceRoomFullError extends VoiceConflictError {}
 
 /**
+ * 409 with `code: concurrent_recording_limit_reached`: the Session already has
+ * four recordings, counting ones still starting or finishing.
+ *
+ * Added 2026-10-18. Another count cap, so it is resolved by stopping a
+ * recording and waiting for its `recording.ended` or `recording.failed`, then
+ * retrying with a **new** idempotency key. The limit is per Session; other
+ * Sessions and Rooms do not count towards it.
+ */
+export class VoiceRecordingLimitError extends VoiceConflictError {}
+
+/**
  * 409 `Request already in progress`: an idempotency key that is still held.
  *
  * Normally this is a race you created yourself by sending the same key twice
@@ -187,6 +218,25 @@ export class VoiceRoomFullError extends VoiceConflictError {}
  * rather than reading it as a genuine state conflict.
  */
 export class VoiceRequestInProgressError extends VoiceConflictError {}
+
+/**
+ * 429 with `code: resource_limit_exceeded`: a monthly quota is used up.
+ *
+ * Deliberately **not** a {@link VoiceRateLimitError}, although both arrive as a
+ * 429. A rate limit clears in seconds; this clears when the calendar month
+ * turns over in `Asia/Jerusalem`, or when an operator raises the limit. Code
+ * that catches rate limits in order to sleep and retry would otherwise loop
+ * against it for the rest of the month.
+ *
+ * Introduced on 2026-10-18 for SMS, where the quota is counted in units of 70
+ * characters (see `smsQuotaUnits`). A rejected message consumes nothing and is
+ * not submitted.
+ */
+export class VoiceQuotaExceededError extends VoiceError {
+  override get retryable(): boolean {
+    return false
+  }
+}
 
 /** 400/415/422. Malformed or semantically invalid request. */
 export class VoiceValidationError extends VoiceError {}
@@ -251,7 +301,15 @@ function parseRetryAfterHeader(value: string | null | undefined): number | null 
   return Math.max(0, Math.ceil((at - Date.now()) / 1000))
 }
 
-/** 502/503/529. Gateway overloaded or a dependency is down. */
+/**
+ * 502/503/529. Gateway overloaded or a dependency is down.
+ *
+ * Since 2026-10-21 an outbound dial has two flavours of this that are worth
+ * telling apart. `529` with `Retry-After: 5` means every eligible route is
+ * saturated, or the application's `maxConcurrentDialSetups` is full, and does
+ * clear by waiting. A `503` with no wait means no route matches the caller ID
+ * and destination price at all, which is configuration and does not.
+ */
 export class VoiceUnavailableError extends VoiceError {}
 
 /**
@@ -338,6 +396,10 @@ export function errorFromResponse(context: VoiceErrorContext & { operationId?: s
   // status alone would file it under "fix your request body" when the thing to
   // fix is the credentials.
   if (code === 'invalid_authorization_header') return new VoiceAuthError(message, context)
+  // Checked before the 429 below: a spent monthly quota must not be mistaken
+  // for a rate limit, or it is retried every second until the month ends.
+  if (code === 'resource_limit_exceeded') return new VoiceQuotaExceededError(message, context)
+  if (code === 'concurrent_recording_limit_reached') return new VoiceRecordingLimitError(message, context)
   if (code === 'rate_limited' || status === 429) return new VoiceRateLimitError(message, context)
   // A broken audio URL is not a platform outage, and conflating the two costs a
   // retry loop against something that will never succeed.

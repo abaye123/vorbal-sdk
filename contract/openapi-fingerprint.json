@@ -9,7 +9,6 @@
     "DELETE /api/v1/rooms/{room_id}": {
       "operationId": "rooms_deleteRoom",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "path:room_id*"
       ],
@@ -18,7 +17,6 @@
     "DELETE /api/v1/rooms/{room_id}/participants/{uuid}": {
       "operationId": "roomParticipants_removeRoomParticipant",
       "params": [
-        "header:Authorization*",
         "path:room_id*",
         "path:uuid*"
       ],
@@ -27,7 +25,6 @@
     "DELETE /v1/sessions/{uuid}": {
       "operationId": "sessionsCalls_deleteSession",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "header:Operation-Id",
         "path:uuid*"
@@ -37,7 +34,6 @@
     "DELETE /v1/sessions/{uuid}/dtmf/collect": {
       "operationId": "keypadInput_cancelPlayPromptAndCollectDTMFDigits",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "header:Operation-Id",
         "path:uuid*"
@@ -47,7 +43,6 @@
     "DELETE /v1/sessions/{uuid}/dtmf/send": {
       "operationId": "keypadInput_cancelDTMFSend",
       "params": [
-        "header:Authorization*",
         "header:Operation-Id",
         "path:uuid*"
       ],
@@ -56,7 +51,6 @@
     "DELETE /v1/sessions/{uuid}/payment/card/collect": {
       "operationId": "payments_cancelSecurePaymentCardCollection",
       "params": [
-        "header:Authorization*",
         "header:Operation-Id",
         "path:uuid*"
       ],
@@ -65,7 +59,6 @@
     "DELETE /v1/sessions/{uuid}/payment/cvv/collect": {
       "operationId": "payments_cancelSecurePaymentCVVCollection",
       "params": [
-        "header:Authorization*",
         "header:Operation-Id",
         "path:uuid*"
       ],
@@ -78,15 +71,12 @@
     },
     "GET /api/v1/app": {
       "operationId": "application_getApplicationConfiguration",
-      "params": [
-        "header:Authorization*"
-      ],
+      "params": [],
       "body": null
     },
     "GET /api/v1/rooms": {
       "operationId": "rooms_listRooms",
       "params": [
-        "header:Authorization*",
         "query:limit"
       ],
       "body": null
@@ -94,7 +84,6 @@
     "GET /api/v1/rooms/{room_id}": {
       "operationId": "rooms_getRoomStatus",
       "params": [
-        "header:Authorization*",
         "path:room_id*"
       ],
       "body": null
@@ -102,7 +91,6 @@
     "GET /api/v1/rooms/{room_id}/participants": {
       "operationId": "roomParticipants_listRoomParticipants",
       "params": [
-        "header:Authorization*",
         "path:room_id*",
         "query:limit"
       ],
@@ -111,7 +99,6 @@
     "GET /api/v1/rooms/{room_id}/participants/{uuid}": {
       "operationId": "roomParticipants_getRoomParticipant",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "path:room_id*",
         "path:uuid*"
@@ -129,16 +116,13 @@
       "body": null
     },
     "GET /v1/messages": {
-      "operationId": "messages_listMessages",
-      "params": [
-        "header:Authorization*"
-      ],
+      "operationId": "smsMessages_listMessages",
+      "params": [],
       "body": null
     },
     "GET /v1/messages/{message_uuid}": {
       "operationId": "smsMessages_getMessageStatus",
       "params": [
-        "header:Authorization*",
         "path:message_uuid*"
       ],
       "body": null
@@ -146,7 +130,6 @@
     "GET /v1/sessions": {
       "operationId": "sessionsCalls_listSessions",
       "params": [
-        "header:Authorization*",
         "query:caller_id",
         "query:created_after",
         "query:created_before",
@@ -159,7 +142,6 @@
     "GET /v1/sessions/{uuid}": {
       "operationId": "sessionsCalls_getSessionDetails",
       "params": [
-        "header:Authorization*",
         "path:uuid*",
         "path:uuid*"
       ],
@@ -168,7 +150,6 @@
     "GET /v1/sessions/{uuid}/recordings": {
       "operationId": "recording_listSessionRecordings",
       "params": [
-        "header:Authorization*",
         "path:uuid*"
       ],
       "body": null
@@ -176,7 +157,6 @@
     "GET /v1/sessions/{uuid}/recordings/{recording_uuid}": {
       "operationId": "recording_getSessionRecording",
       "params": [
-        "header:Authorization*",
         "path:recording_uuid*",
         "path:uuid*"
       ],
@@ -184,9 +164,7 @@
     },
     "PATCH /api/v1/app": {
       "operationId": "application_updateApplicationConfiguration",
-      "params": [
-        "header:Authorization*"
-      ],
+      "params": [],
       "body": {
         "required": [],
         "fields": {
@@ -197,7 +175,6 @@
     "POST /api/v1/rooms": {
       "operationId": "rooms_createRoom",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key"
       ],
       "body": {
@@ -210,7 +187,6 @@
     "POST /api/v1/rooms/{room_id}/participants": {
       "operationId": "roomParticipants_addRoomParticipant",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "path:room_id*"
       ],
@@ -227,7 +203,6 @@
     "POST /api/v1/rooms/{room_id}/playback/pause": {
       "operationId": "roomPlayback_pauseRoomPlayback",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "header:Operation-Id",
         "path:room_id*"
@@ -240,7 +215,6 @@
     "POST /api/v1/rooms/{room_id}/playback/play": {
       "operationId": "roomPlayback_playAudioInRoom",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "header:Operation-Id",
         "path:room_id*"
@@ -267,6 +241,7 @@
               "url"
             ],
             "fields": {
+              "format": "string[aac,hls]",
               "type": "string[stream]",
               "url": "string"
             }
@@ -277,7 +252,6 @@
     "POST /api/v1/rooms/{room_id}/playback/record": {
       "operationId": "roomPlayback_startRoomRecording",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "header:Operation-Id",
         "path:room_id*"
@@ -287,7 +261,6 @@
     "POST /api/v1/rooms/{room_id}/playback/record/stop": {
       "operationId": "roomPlayback_stopRoomRecording",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "header:Operation-Id",
         "path:room_id*"
@@ -297,7 +270,6 @@
     "POST /api/v1/rooms/{room_id}/playback/resume": {
       "operationId": "roomPlayback_resumeRoomPlayback",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "header:Operation-Id",
         "path:room_id*"
@@ -310,7 +282,6 @@
     "POST /api/v1/rooms/{room_id}/playback/seek": {
       "operationId": "roomPlayback_seekRoomPlayback",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "header:Operation-Id",
         "path:room_id*"
@@ -327,7 +298,6 @@
     "POST /api/v1/rooms/{room_id}/playback/stop": {
       "operationId": "roomPlayback_stopRoomPlayback",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "header:Operation-Id",
         "path:room_id*"
@@ -340,7 +310,6 @@
     "POST /api/v1/rooms/{room_id}/playback/volume": {
       "operationId": "roomPlayback_setRoomVolume",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "header:Operation-Id",
         "path:room_id*"
@@ -357,7 +326,6 @@
     "POST /v1/media-streams/{operation_uuid}/source": {
       "operationId": "playback_uploadPlaybackAudio",
       "params": [
-        "header:Authorization*",
         "path:operation_uuid*"
       ],
       "body": null
@@ -365,7 +333,6 @@
     "POST /v1/messages": {
       "operationId": "smsMessages_createMessage",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key*"
       ],
       "body": {
@@ -395,7 +362,6 @@
     "POST /v1/sessions:connectWebsocket": {
       "operationId": "webSocket_createSession",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key"
       ],
       "body": {
@@ -478,7 +444,6 @@
     "POST /v1/sessions:dial": {
       "operationId": "sessionsCalls_createDial",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key"
       ],
       "body": {
@@ -489,17 +454,18 @@
           "to"
         ],
         "fields": {
+          "caller_id_session_uuid": "string",
           "from": "string",
           "max_duration_sec": "integer",
           "ring_timeout_sec": "integer",
-          "to": "string"
+          "to": "string",
+          "trunk_id": "string"
         }
       }
     },
     "POST /v1/sessions/{uuid}/answer": {
       "operationId": "sessionsCalls_answerACall",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "header:Operation-Id",
         "path:uuid*"
@@ -512,7 +478,6 @@
     "POST /v1/sessions/{uuid}/cancel": {
       "operationId": "sessionsCalls_cancelOutgoingCall",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "header:Operation-Id",
         "path:uuid*"
@@ -522,7 +487,6 @@
     "POST /v1/sessions/{uuid}/dtmf/collect": {
       "operationId": "keypadInput_playPromptAndCollectDTMFDigits",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "header:Operation-Id",
         "path:uuid*"
@@ -558,7 +522,6 @@
     "POST /v1/sessions/{uuid}/dtmf/send": {
       "operationId": "keypadInput_sendDTMFDigits",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "header:Operation-Id",
         "path:uuid*"
@@ -602,7 +565,6 @@
     "POST /v1/sessions/{uuid}/payment/card/collect": {
       "operationId": "payments_collectSecurePaymentCard",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "header:Operation-Id",
         "path:uuid*"
@@ -628,7 +590,6 @@
     "POST /v1/sessions/{uuid}/payment/charges": {
       "operationId": "payments_createSecurePaymentCharge",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "header:Operation-Id",
         "path:uuid*"
@@ -668,7 +629,6 @@
     "POST /v1/sessions/{uuid}/payment/cvv/collect": {
       "operationId": "payments_collectSecurePaymentCVV",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "header:Operation-Id",
         "path:uuid*"
@@ -694,7 +654,6 @@
     "POST /v1/sessions/{uuid}/playback/pause": {
       "operationId": "playback_pausePlayback",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "header:Operation-Id",
         "path:uuid*"
@@ -707,7 +666,6 @@
     "POST /v1/sessions/{uuid}/playback/play": {
       "operationId": "playback_startAudioPlayback",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "header:Operation-Id",
         "path:uuid*"
@@ -766,6 +724,7 @@
               "url"
             ],
             "fields": {
+              "format": "string[aac,hls]",
               "type": "string[stream]",
               "url": "string"
             }
@@ -784,7 +743,6 @@
     "POST /v1/sessions/{uuid}/playback/restart": {
       "operationId": "playback_restartPlayback",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "header:Operation-Id",
         "path:uuid*"
@@ -797,7 +755,6 @@
     "POST /v1/sessions/{uuid}/playback/resume": {
       "operationId": "playback_resumePlayback",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "header:Operation-Id",
         "path:uuid*"
@@ -810,7 +767,6 @@
     "POST /v1/sessions/{uuid}/playback/seek": {
       "operationId": "playback_seekWithinPlayback",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "header:Operation-Id",
         "path:uuid*"
@@ -827,7 +783,6 @@
     "POST /v1/sessions/{uuid}/playback/stop": {
       "operationId": "playback_stopPlayback",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "header:Operation-Id",
         "path:uuid*"
@@ -840,7 +795,6 @@
     "POST /v1/sessions/{uuid}/recordings": {
       "operationId": "recording_startRecording",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "header:Operation-Id",
         "path:uuid*"
@@ -851,8 +805,8 @@
           "direction"
         ],
         "fields": {
-          "channels": "string[mono,stereo]",
-          "direction": "string[both,session_in,session_out]",
+          "channels": "string[mono]",
+          "direction": "string[both]",
           "enable_voice_activity_events": "boolean",
           "include_gaps": "boolean",
           "start_only_after_answer": "boolean",
@@ -874,7 +828,6 @@
     "POST /v1/sessions/{uuid}/recordings/{recording_uuid}/mask": {
       "operationId": "recording_maskRecording",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "header:Operation-Id",
         "path:recording_uuid*",
@@ -888,7 +841,6 @@
     "POST /v1/sessions/{uuid}/recordings/{recording_uuid}/stop": {
       "operationId": "recording_stopRecording",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "header:Operation-Id",
         "path:recording_uuid*",
@@ -902,7 +854,6 @@
     "POST /v1/sessions/{uuid}/recordings/{recording_uuid}/unmask": {
       "operationId": "recording_unmaskRecording",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "header:Operation-Id",
         "path:recording_uuid*",
@@ -916,7 +867,6 @@
     "POST /v1/sessions/{uuid}/reject": {
       "operationId": "sessionsCalls_rejectIncomingCall",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "header:Operation-Id",
         "path:uuid*"
@@ -933,7 +883,6 @@
     "POST /v1/sessions/{uuid}/room/mute": {
       "operationId": "roomParticipants_muteRoomParticipant",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "path:uuid*"
       ],
@@ -945,7 +894,6 @@
     "POST /v1/sessions/{uuid}/room/unmute": {
       "operationId": "roomParticipants_unmuteRoomParticipant",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "path:uuid*"
       ],
@@ -957,7 +905,6 @@
     "POST /v1/sessions/{uuid}/room/volume": {
       "operationId": "roomParticipants_setRoomParticipantVolume",
       "params": [
-        "header:Authorization*",
         "header:Idempotency-Key",
         "header:Operation-Id",
         "path:uuid*"

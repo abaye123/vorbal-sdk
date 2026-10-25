@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const SNAPSHOT = join(ROOT, 'contract', 'openapi-fingerprint.json')
-const SPEC_URL = process.env.VOICE_OPENAPI_URL ?? 'https://voice-platform.docs.buildwithfern.com/openapi.json'
+const SPEC_URL = process.env.VOICE_OPENAPI_URL ?? 'https://docs.vorbal.dev/openapi.json'
 
 const update = process.argv.includes('--update')
 
@@ -150,6 +150,6 @@ console.error(
   '\nReview each change, update the client where needed, then accept the new contract with:\n' +
     '  npm run check:contract -- --update\n' +
     '\nThe changelog is the most reliable source; the OpenAPI document has lagged it by a day or more:\n' +
-    '  https://voice-platform.docs.buildwithfern.com/general/get-started/api-changelog.md',
+    '  https://docs.vorbal.dev/api/api-changelog.md',
 )
 process.exit(1)

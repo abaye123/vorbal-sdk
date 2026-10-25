@@ -1,6 +1,6 @@
 {
   "name": "vorbal-sdk",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": true,
   "description": "Typed Node client for the Voice Platform telephony API",
   "type": "module",
