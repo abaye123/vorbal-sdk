@@ -185,7 +185,7 @@ describe('gather', () => {
     const fakeFetch: typeof fetch = async (_url, init) => {
       const body = init?.body ? (JSON.parse(init.body as string) as Record<string, unknown>) : {}
       const headers = (init?.headers ?? {}) as Record<string, string>
-      const operationId = headers['Operation-Id']!
+      const operationId = headers['Operation-UUID']!
       sent.push({ ...body, __operationId: operationId })
       return new Response(JSON.stringify({ operation_uuid: operationId, status: 'in_progress' }), {
         status: 200,

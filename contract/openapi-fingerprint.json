@@ -26,7 +26,7 @@
       "operationId": "sessionsCalls_deleteSession",
       "params": [
         "header:Idempotency-Key",
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:uuid*"
       ],
       "body": null
@@ -35,7 +35,7 @@
       "operationId": "keypadInput_cancelPlayPromptAndCollectDTMFDigits",
       "params": [
         "header:Idempotency-Key",
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:uuid*"
       ],
       "body": null
@@ -43,7 +43,7 @@
     "DELETE /v1/sessions/{uuid}/dtmf/send": {
       "operationId": "keypadInput_cancelDTMFSend",
       "params": [
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:uuid*"
       ],
       "body": null
@@ -51,7 +51,7 @@
     "DELETE /v1/sessions/{uuid}/payment/card/collect": {
       "operationId": "payments_cancelSecurePaymentCardCollection",
       "params": [
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:uuid*"
       ],
       "body": null
@@ -59,7 +59,7 @@
     "DELETE /v1/sessions/{uuid}/payment/cvv/collect": {
       "operationId": "payments_cancelSecurePaymentCVVCollection",
       "params": [
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:uuid*"
       ],
       "body": null
@@ -204,7 +204,7 @@
       "operationId": "roomPlayback_pauseRoomPlayback",
       "params": [
         "header:Idempotency-Key",
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:room_id*"
       ],
       "body": {
@@ -216,7 +216,7 @@
       "operationId": "roomPlayback_playAudioInRoom",
       "params": [
         "header:Idempotency-Key",
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:room_id*"
       ],
       "body": {
@@ -227,7 +227,6 @@
               "urls"
             ],
             "fields": {
-              "loop": "boolean",
               "offset_ms": "integer",
               "type": "string[files]",
               "urls": {
@@ -253,7 +252,7 @@
       "operationId": "roomPlayback_startRoomRecording",
       "params": [
         "header:Idempotency-Key",
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:room_id*"
       ],
       "body": null
@@ -262,7 +261,7 @@
       "operationId": "roomPlayback_stopRoomRecording",
       "params": [
         "header:Idempotency-Key",
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:room_id*"
       ],
       "body": null
@@ -271,7 +270,7 @@
       "operationId": "roomPlayback_resumeRoomPlayback",
       "params": [
         "header:Idempotency-Key",
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:room_id*"
       ],
       "body": {
@@ -283,7 +282,7 @@
       "operationId": "roomPlayback_seekRoomPlayback",
       "params": [
         "header:Idempotency-Key",
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:room_id*"
       ],
       "body": {
@@ -299,7 +298,7 @@
       "operationId": "roomPlayback_stopRoomPlayback",
       "params": [
         "header:Idempotency-Key",
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:room_id*"
       ],
       "body": {
@@ -311,7 +310,7 @@
       "operationId": "roomPlayback_setRoomVolume",
       "params": [
         "header:Idempotency-Key",
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:room_id*"
       ],
       "body": {
@@ -467,7 +466,7 @@
       "operationId": "sessionsCalls_answerACall",
       "params": [
         "header:Idempotency-Key",
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:uuid*"
       ],
       "body": {
@@ -479,7 +478,7 @@
       "operationId": "sessionsCalls_cancelOutgoingCall",
       "params": [
         "header:Idempotency-Key",
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:uuid*"
       ],
       "body": null
@@ -488,7 +487,7 @@
       "operationId": "keypadInput_playPromptAndCollectDTMFDigits",
       "params": [
         "header:Idempotency-Key",
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:uuid*"
       ],
       "body": {
@@ -523,7 +522,7 @@
       "operationId": "keypadInput_sendDTMFDigits",
       "params": [
         "header:Idempotency-Key",
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:uuid*"
       ],
       "body": {
@@ -566,7 +565,7 @@
       "operationId": "payments_collectSecurePaymentCard",
       "params": [
         "header:Idempotency-Key",
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:uuid*"
       ],
       "body": {
@@ -591,7 +590,7 @@
       "operationId": "payments_createSecurePaymentCharge",
       "params": [
         "header:Idempotency-Key",
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:uuid*"
       ],
       "body": {
@@ -630,7 +629,7 @@
       "operationId": "payments_collectSecurePaymentCVV",
       "params": [
         "header:Idempotency-Key",
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:uuid*"
       ],
       "body": {
@@ -655,7 +654,7 @@
       "operationId": "playback_pausePlayback",
       "params": [
         "header:Idempotency-Key",
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:uuid*"
       ],
       "body": {
@@ -667,7 +666,7 @@
       "operationId": "playback_startAudioPlayback",
       "params": [
         "header:Idempotency-Key",
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:uuid*"
       ],
       "body": {
@@ -744,7 +743,7 @@
       "operationId": "playback_restartPlayback",
       "params": [
         "header:Idempotency-Key",
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:uuid*"
       ],
       "body": {
@@ -756,7 +755,7 @@
       "operationId": "playback_resumePlayback",
       "params": [
         "header:Idempotency-Key",
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:uuid*"
       ],
       "body": {
@@ -768,7 +767,7 @@
       "operationId": "playback_seekWithinPlayback",
       "params": [
         "header:Idempotency-Key",
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:uuid*"
       ],
       "body": {
@@ -784,7 +783,7 @@
       "operationId": "playback_stopPlayback",
       "params": [
         "header:Idempotency-Key",
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:uuid*"
       ],
       "body": {
@@ -796,7 +795,7 @@
       "operationId": "recording_startRecording",
       "params": [
         "header:Idempotency-Key",
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:uuid*"
       ],
       "body": {
@@ -805,7 +804,7 @@
           "direction"
         ],
         "fields": {
-          "channels": "string[mono]",
+          "channels": "string[mono,stereo]",
           "direction": "string[both]",
           "enable_voice_activity_events": "boolean",
           "include_gaps": "boolean",
@@ -829,7 +828,7 @@
       "operationId": "recording_maskRecording",
       "params": [
         "header:Idempotency-Key",
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:recording_uuid*",
         "path:uuid*"
       ],
@@ -842,7 +841,7 @@
       "operationId": "recording_stopRecording",
       "params": [
         "header:Idempotency-Key",
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:recording_uuid*",
         "path:uuid*"
       ],
@@ -855,7 +854,7 @@
       "operationId": "recording_unmaskRecording",
       "params": [
         "header:Idempotency-Key",
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:recording_uuid*",
         "path:uuid*"
       ],
@@ -868,7 +867,7 @@
       "operationId": "sessionsCalls_rejectIncomingCall",
       "params": [
         "header:Idempotency-Key",
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:uuid*"
       ],
       "body": {
@@ -906,7 +905,7 @@
       "operationId": "roomParticipants_setRoomParticipantVolume",
       "params": [
         "header:Idempotency-Key",
-        "header:Operation-Id",
+        "header:Operation-UUID",
         "path:uuid*"
       ],
       "body": {

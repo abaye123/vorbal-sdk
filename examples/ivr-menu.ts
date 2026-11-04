@@ -149,7 +149,7 @@ async function transferToAgent(callerSession: string): Promise<void> {
 
     await voice.rooms.addParticipant(roomId, agentSession)
     // Music while both sides settle in.
-    await voice.rooms.playbackPlay(roomId, { type: 'files', urls: [audio('hold-music')], loop: true })
+    await playHoldMusic(roomId)
   } catch {
     // Nobody picked up. Put the caller back rather than leaving them in silence.
     await voice.call(callerSession).play([audio('no-agent-available')])
@@ -166,3 +166,14 @@ if (active.length) console.log(`Resuming with ${active.length} live call(s)`)
 app.listen(3000, () => {
   console.log(`Listening on ${PUBLIC_URL}/webhooks/voice`)
 })
+
+/** Room playback stopped looping on 2026-11-02, so each completed pass starts the next. */
+async function playHoldMusic(roomId: string) {
+  const source = { type: 'files' as const, urls: [audio('hold-music')] }
+  const stop = events.on('room.playback.ended', (event) => {
+    if (event.roomId !== roomId || event.reason !== 'completed') return
+    // Fails once the room is gone, which is the signal to stop.
+    voice.rooms.playbackPlay(roomId, source).catch(() => stop())
+  })
+  await voice.rooms.playbackPlay(roomId, source)
+}

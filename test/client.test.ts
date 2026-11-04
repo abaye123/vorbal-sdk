@@ -116,9 +116,11 @@ describe('reconcile', () => {
 
     // `ended` and `new` are deliberately absent: one is over, the other is not
     // yet a call anyone can command.
-    expect(asked).toEqual(['answered', 'ringing', 'early_media', 'connecting'])
+    expect(asked).toEqual(['answered', 'connected', 'reconnecting', 'ringing', 'early_media', 'connecting'])
     expect(active.map((s) => s.sessionUuid)).toEqual([
       'sess-answered',
+      'sess-connected',
+      'sess-reconnecting',
       'sess-ringing',
       'sess-early_media',
       'sess-connecting',
@@ -221,18 +223,19 @@ describe('room', () => {
     await expect(deleted).rejects.toMatchObject({ name: 'VoiceTimeoutError' })
   })
 
-  it('refuses to await a looping playback', async () => {
+  it('refuses loop from a caller the types did not reach', async () => {
     const { client, requests } = harness()
+    const room = client.room('room-1')
+    const urls = ['https://x/hold.wav']
+    const loop = { loop: true } as object
 
-    // Looping audio has no end, so the promise could only ever time out. The
-    // caller is pointed at startPlaying() instead of being left to find out.
-    await expect(client.room('room-1').play(['https://x/hold.wav'], { loop: true })).rejects.toThrow(
+    // The platform removed it on 2026-11-02. Dropping it quietly would turn
+    // hold music into one pass and then silence.
+    await expect(room.play(urls, loop)).rejects.toThrow(TypeError)
+    await expect(room.startPlaying(urls, loop)).rejects.toThrow(/room\.playback\.ended/)
+    await expect(client.rooms.playbackPlay('room-1', { type: 'files', urls, ...loop })).rejects.toThrow(
       TypeError,
     )
-    await expect(client.room('room-1').play(['https://x/hold.wav'], { loop: true })).rejects.toThrow(
-      /startPlaying/,
-    )
-    // Nothing was sent, so no playback is left running in the room.
     expect(requests).toEqual([])
   })
 })
@@ -357,12 +360,10 @@ describe('room, the rest of the surface', () => {
     expect(requests).toContain('DELETE /api/v1/rooms/room-1/participants/sess-1')
   })
 
-  it('starts a looping playback without waiting for an end that never comes', async () => {
+  it('starts a playback without waiting for its end', async () => {
     const { client, requests } = harness()
 
-    await expect(client.room('room-1').startPlaying(['https://x/hold.wav'], { loop: true })).resolves.toBe(
-      'op',
-    )
+    await expect(client.room('room-1').startPlaying(['https://x/hold.wav'])).resolves.toBe('op')
     expect(requests).toContain('POST /api/v1/rooms/room-1/playback/play')
   })
 

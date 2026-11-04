@@ -206,7 +206,7 @@ try {
   }).promise
 
   await voice.rooms.addMember(roomId, agentSession)
-  await voice.rooms.playbackPlay(roomId, { type: 'files', urls: [audio('hold-music')], loop: true })
+  await playHoldMusic(roomId)
 } catch {
   await voice.call(callerSession).play([audio('no-agent-available')])
   await voice.call(callerSession).hangup()
@@ -223,10 +223,23 @@ because from the caller's point of view they are the same event. Cleaning up the
 room matters: rooms count against a per-app cap, and the slot frees only when
 deletion completes.
 
-Note the hold music uses `rooms.playbackPlay` with `loop: true` and is not
-awaited for completion. `room.play()` in layer 2 throws on `loop: true`, on
-purpose - a looping playback never ends, so awaiting it would hang forever. Use
-`room.startPlaying(urls, { loop: true })` when you want the layer 2 handle.
+Room playback stopped looping on 2026-11-02, so the hold music repeats itself by
+starting a new pass each time one completes:
+
+```ts
+async function playHoldMusic(roomId: string) {
+  const source = { type: 'files' as const, urls: [audio('hold-music')] }
+  const stop = events.on('room.playback.ended', (event) => {
+    if (event.roomId !== roomId || event.reason !== 'completed') return
+    // Fails once the room is gone, which is the signal to stop.
+    voice.rooms.playbackPlay(roomId, source).catch(() => stop())
+  })
+  await voice.rooms.playbackPlay(roomId, source)
+}
+```
+
+The listener goes in before the first request, and `reason: 'completed'` is what
+keeps a deliberate stop from restarting the music.
 
 ---
 

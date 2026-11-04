@@ -249,13 +249,19 @@ export class SessionsResource {
    * join rooms and accepts the ordinary session commands. To attach your server
    * to one existing call instead, create a sidecar relay.
    *
-   * Its life is bound to that socket: when the socket closes, the session ends.
+   * Its life is bound to that socket: a normal close ends the session. Since
+   * 2026-11-03 an unexpected loss instead starts up to 30 seconds of automatic
+   * reconnect attempts, so your server must accept a reconnect and restore its
+   * own state. Audio lost meanwhile is not replayed, and a successful reconnect
+   * emits no second `websocket.connected`. Wait for `session.ended` before
+   * replacing a session.
    *
    * **The reported state does not tell you whether the connection succeeded.**
    * A session created against `wss://example.com/ws`, where no WebSocket server
-   * exists at all, reports exactly the same `answered` as one pointed at a
-   * working server; verified 2026-08-31. The state is optimistic, so the only
-   * evidence of a real connection is the `websocket.connected` webhook, and the
+   * exists at all, reported exactly the same `answered` as one pointed at a
+   * working server; verified 2026-08-31, before `connected` took its place on
+   * 2026-11-03. Treat the state as optimistic: the only evidence
+   * of a real connection is the `websocket.connected` webhook, and the
    * only evidence of failure is `websocket.failed`. Note also that
    * `websocket.connected` takes the place of `session.answered` here, which is
    * never emitted for these sessions.
@@ -795,7 +801,9 @@ export class RecordingResource {
    * `recording.became_available` then carries a `mediaUrl` for the whole
    * recording so far and a `liveUrl` for a live tail. Both are signed and
    * expire, by default 24 hours after the event. That field was `pullUrl` until
-   * 2026-08-29 and was renamed with no compatibility alias.
+   * 2026-08-29 and was renamed with no compatibility alias. Since 2026-10-25 a
+   * recording allows three concurrent `liveUrl` listeners; a fourth gets HTTP
+   * 429 from that URL. `mediaUrl` is unaffected.
    */
   async start(
     uuid: SessionUuid,
@@ -1111,18 +1119,21 @@ export class RoomsResource {
 
   // ------------------------------------------------------------ room playback
 
-  /** Room playback additionally supports `loop`, which session playback does not. */
+  /**
+   * Plays each request once. `loop` was removed on 2026-11-02: to repeat, send a
+   * new request when `room.playback.ended` arrives with `reason: 'completed'`.
+   */
   async playbackPlay(
     roomId: RoomId,
-    source: (PlaybackSource & { type: 'files' | 'stream' }) | PlayFilesLooping,
+    source: PlaybackSource & { type: 'files' | 'stream' },
     options?: CommandOptions,
   ): Promise<CommandAck> {
+    assertNoLoop(source)
     const body =
       source.type === 'files'
         ? {
             type: 'files',
             urls: source.urls,
-            loop: 'loop' in source ? Boolean(source.loop) : false,
             ...(source.offsetMs !== undefined ? { offset_ms: source.offsetMs } : {}),
           }
         : streamBody(source)
@@ -1207,17 +1218,15 @@ export class RoomsResource {
 }
 
 /**
- * Room playback of files, which unlike session playback may loop.
- *
- * Exported because it appears in `RoomsResource.playbackPlay`'s signature: a
- * type a caller can be handed but cannot name is a type they cannot store in a
- * variable or wrap in a helper.
+ * Refuses `loop: true` from callers the types did not reach. Dropping it quietly
+ * would turn hold music into one pass and then silence.
  */
-export interface PlayFilesLooping {
-  type: 'files'
-  urls: string[]
-  offsetMs?: number
-  loop?: boolean
+export function assertNoLoop(options: object): void {
+  if ('loop' in options && options.loop) {
+    throw new TypeError(
+      "Room playback stopped looping on 2026-11-02. Send a new play request when room.playback.ended arrives with reason 'completed'.",
+    )
+  }
 }
 
 // ------------------------------------------------------------ websocket relay
@@ -1383,10 +1392,10 @@ export class MessagesResource {
    * acceptance emits no webhook. Later progress arrives as `message.sent` and
    * `message.delivery_status`, either of which may be skipped.
    *
-   * Since the provider switch of 2026-10-13 that later progress does not
-   * arrive at all: new messages stay `queued`/`pending` until monitoring closes
-   * them as `unknown` after 72 hours. `unknown` is not a failure, so do not
-   * resend on it.
+   * Since 2026-11-04 that progress depends on a configured delivery-report
+   * integration. Without a final report a message stays `queued`/`pending`
+   * until monitoring closes it as `unknown` after 72 hours. `unknown` is not a
+   * failure, so do not resend on it.
    *
    * Each message consumes {@link smsQuotaUnits} of the monthly quota. Once that
    * cannot cover the whole message, the send fails with

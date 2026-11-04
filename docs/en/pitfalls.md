@@ -35,9 +35,16 @@ If you build your own correlation, keep that order.
 
 ## The correlation id lives in a header
 
-Since 2026-08-19 it goes in the `Operation-Id` request header. Sending
-`operation_uuid` in the body now fails with `400 Invalid request body`, and the
+It goes in the `Operation-UUID` request header. Sending `operation_uuid` in the
+body has failed since 2026-08-19 with `400 Invalid request body`, and the
 message does not say which field is at fault.
+
+The header was `Operation-Id` until 2026-11-02, and **the old name fails
+silently**. The gateway ignores it and mints its own id, so the command succeeds
+while its events carry an id you never saw and every wait on them times out.
+Verified live on 2026-11-04: `Operation-UUID: not-a-uuid` answers 400, and
+`Operation-Id: not-a-uuid` passes straight through. Library versions before
+0.4.0 send the old name, so upgrade rather than retry.
 
 Responses and webhooks still *report* it as `operation_uuid`. Only the request
 side changed.
@@ -48,12 +55,14 @@ relay controls, session delete and the DTMF cancels.
 
 It must also be a **lowercase RFC-4122 v4 UUID**. Uppercase, a v1 UUID and any
 other string are all rejected with
-`400 Operation-Id must be a lowercase RFC-4122 v4 UUID`. That rules out putting
+`400 Operation-UUID must be a lowercase RFC-4122 v4 UUID`. That rules out putting
 your own trace id there, which is the obvious thing to try. `Idempotency-Key` is
 the header that takes an arbitrary token: `[A-Za-z0-9._-]` up to 128 characters.
 
 The library generates a compliant id for every mutation, so this only bites if
-you pass `operationId` yourself.
+you pass `operationId` yourself. If you do, use a new value for every new command
+and reuse one only to retry the same command: a reused value can correlate events
+to the wrong command or replace an earlier operation.
 
 ---
 
@@ -526,6 +535,20 @@ The library reports the current names and still parses the `websocket_relay.*`
 forms, because a webhook that was already in flight during the rename should not
 throw on delivery. Do not read that tolerance as a prediction that they will
 change again.
+
+---
+
+## A WebSocket Session can come back
+
+Since 2026-11-03 an unexpected loss of an established connection no longer ends
+the Session. It enters `reconnecting` for up to 30 seconds, keeps its identifier
+and Room membership, and returns to `connected`. Audio lost in between is not
+replayed, and a successful reconnect emits no second `websocket.connected`.
+
+An application that replaced the Session on the first drop now has two of them.
+Wait for `session.ended` before replacing one, and let your server accept the
+reconnect and restore its own state. A filter on `answered` also misses these
+Sessions now: they report `connected`. `voice.reconcile()` covers both new states.
 
 ---
 

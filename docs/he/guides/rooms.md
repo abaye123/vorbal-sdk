@@ -93,18 +93,17 @@ room.setPlaybackVolume(40)                    // מוזיקת רקע מתחת ל
 
 ```ts
 await room.play([audio('announcement')])                       // ממתין לסוף
-const opId = await room.startPlaying([audio('hold-music')], { loop: true })
+const opId = await room.startPlaying([audio('hold-music')])     // לא ממתין
 room.stopPlaying()
 room.pausePlaying()
 room.resumePlaying()
 ```
 
-להשמעת חדר יש יכולת אחת שאין להשמעת שיחה: **`loop`**. זה מה שהופך מוזיקת המתנה
-למעשית.
-
-`room.play()` **זורק** על `loop: true`, בכוונה. השמעה בלולאה לעולם אינה נגמרת,
-ולכן המתנה ל-`room.playback.ended` הייתה נתקעת עד לטיים-אאוט. השגיאה מפנה אותך
-ל-`startPlaying()`.
+כל בקשה מושמעת פעם אחת. **`loop` הוסר ב-2.11.2026**: כדי לחזור על השמעה, שלח
+בקשה חדשה כש-`room.playback.ended` מגיע עם `reason: 'completed'`. ב[מדריך
+ה-IVR](./ivr-menu.md) יש פונקציית עזר למוזיקת המתנה שעושה זאת. הספרייה זורקת
+שגיאה על `loop: true` במקום להתעלם ממנו, כי מוזיקת המתנה שמתנגנת פעם אחת ונעצרת
+בשקט גרועה משגיאה.
 
 ההשמעה מתמזגת עם הדיבור במקום להחליף אותו, וזה מה שמאפשר מוזיקת רקע. קבע עוצמת
 השמעה נמוכה, בסביבות 30 עד 50, אחרת המוזיקה מתחרה באנשים.

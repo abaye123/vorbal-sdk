@@ -30,7 +30,7 @@ export interface TransportOptions {
   /**
    * Extra headers on every request.
    *
-   * `Authorization`, `Accept`, `Content-Type`, `Operation-Id` and
+   * `Authorization`, `Accept`, `Content-Type`, `Operation-UUID` and
    * `Idempotency-Key` are applied after these and win, so they cannot be
    * overridden from here. `Accept` in particular stays `application/json`
    * whatever you pass: since 2026-09-10 asking only for `text/event-stream`
@@ -56,15 +56,20 @@ export interface RequestOptions {
   body?: unknown
   query?: Record<string, string | number | boolean | undefined | null>
   /**
-   * Correlation id, sent as the `Operation-Id` header.
+   * Correlation id, sent as the `Operation-UUID` header.
    *
    * Until 2026-08-19 this travelled inside the body as `operation_uuid`, and
    * sending it there now fails with 400. Responses and webhooks still *report*
-   * it as `operation_uuid`.
+   * it as `operation_uuid`. The header was `Operation-UUID` until 2026-11-02,
+   * and the gateway ignores that name without an error, minting its own id.
+   *
+   * Use a new value for every new command and reuse one only to retry the same
+   * command: since 2026-11-02 the platform warns that a reused value can
+   * correlate events to the wrong command or replace an earlier operation.
    *
    * Must be a **lowercase RFC-4122 v4 UUID**. Uppercase, a v1 UUID and anything
    * that is not a UUID are all rejected with
-   * `400 Operation-Id must be a lowercase RFC-4122 v4 UUID`, verified against
+   * `400 Operation-UUID must be a lowercase RFC-4122 v4 UUID`, verified against
    * the live API on 2026-08-25. The default generated here satisfies that.
    *
    * If you want your own trace id on the request, use `idempotencyKey`, which
@@ -104,7 +109,7 @@ const DEFAULT_BASE_URL = 'https://api.vorbal.dev'
  *
  * Responsibilities kept here rather than in each resource:
  *  - auth header
- *  - `Operation-Id` and `Idempotency-Key`
+ *  - `Operation-UUID` and `Idempotency-Key`
  *  - one serialisation of the body, reused across retries
  *  - 429 and 529 handling that honours the `Retry-After` header
  *  - mapping failures onto typed errors
@@ -153,7 +158,7 @@ export class Transport {
       Accept: 'application/json',
     }
     if (rawBody !== undefined) headers['Content-Type'] = 'application/json'
-    if (operationId) headers['Operation-Id'] = operationId
+    if (operationId) headers['Operation-UUID'] = operationId
     if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
 
     const url = this.baseUrl + path + buildQuery(options.query)

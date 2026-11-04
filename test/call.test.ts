@@ -30,7 +30,7 @@ interface Sent {
 }
 
 /**
- * A client whose HTTP calls all succeed, recording the `Operation-Id` of each.
+ * A client whose HTTP calls all succeed, recording the `Operation-UUID` of each.
  *
  * Capturing that header is what makes these tests honest: a wait correlates on
  * the id the library actually sent, so replying with an id we invented in the
@@ -46,11 +46,11 @@ function harness() {
     sent.push({
       method: init?.method ?? 'GET',
       path: url.pathname,
-      operationId: headers.get('Operation-Id'),
+      operationId: headers.get('Operation-UUID'),
       body: init?.body ? JSON.parse(String(init.body)) : null,
     })
     return new Response(
-      JSON.stringify({ operation_uuid: headers.get('Operation-Id'), status: 'in_progress' }),
+      JSON.stringify({ operation_uuid: headers.get('Operation-UUID'), status: 'in_progress' }),
       {
         status: 202,
       },

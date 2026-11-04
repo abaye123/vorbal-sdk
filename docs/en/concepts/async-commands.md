@@ -14,7 +14,7 @@ appears to work.
 ```
 POST /v1/sessions/{uuid}/answer
 Authorization: Bearer <app-uuid>:<api-key>
-Operation-Id: 9c4b...             <- your correlation id
+Operation-UUID: 9c4b...             <- your correlation id
                                      (no body at all for this command)
 
 202 Accepted
@@ -36,7 +36,7 @@ audio file can turn out to be unreachable, the session can end.
 ## Why the correlation id matters
 
 A busy call has several commands in flight. `playback.stopped` on its own does
-not tell you *which* playback stopped. The `Operation-Id` you sent comes back as
+not tell you *which* playback stopped. The `Operation-UUID` you sent comes back as
 `operation_uuid` on the event, and that is the only reliable link.
 
 Two rules follow:
@@ -131,7 +131,7 @@ your flow keeps sending commands to a call that no longer exists.
 
 ## Idempotency is a separate concern
 
-`Operation-Id` correlates a command with its outcome. `Idempotency-Key` stops a
+`Operation-UUID` correlates a command with its outcome. `Idempotency-Key` stops a
 retried request from being executed twice. They are different headers with
 different jobs and both can be present.
 

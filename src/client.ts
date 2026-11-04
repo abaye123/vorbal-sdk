@@ -105,7 +105,14 @@ export class VoiceClient {
    */
   async reconcile(): Promise<SessionSummary[]> {
     const active: SessionSummary[] = []
-    for (const state of ['answered', 'ringing', 'early_media', 'connecting'] as const) {
+    for (const state of [
+      'answered',
+      'connected',
+      'reconnecting',
+      'ringing',
+      'early_media',
+      'connecting',
+    ] as const) {
       const { sessions } = await this.sessions.list({ state })
       active.push(...sessions)
     }

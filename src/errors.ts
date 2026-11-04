@@ -119,7 +119,7 @@ export class VoiceError extends Error {
   /** The response headers, or null when the request never got a response. */
   readonly headers: Headers | null
   readonly traceparent: string | null
-  /** Correlation id we sent as `Operation-Id`, when the call had one. */
+  /** Correlation id we sent as `Operation-UUID`, when the call had one. */
   readonly operationId: string | null
 
   constructor(message: string, context: VoiceErrorContext & { operationId?: string | null }) {

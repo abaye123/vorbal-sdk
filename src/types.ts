@@ -20,7 +20,7 @@ export type E164 = string
 /** RFC 3339 / ISO 8601 UTC, always `Z` with three-digit milliseconds. */
 export type Timestamp = string
 
-/** Lowercase RFC 4122 v4. Sent as the `Operation-Id` header. */
+/** Lowercase RFC 4122 v4. Sent as the `Operation-UUID` header. */
 export type OperationId = string
 
 export type SessionUuid = string
@@ -32,7 +32,13 @@ export type MessageUuid = string
 
 // ----------------------------------------------------------------- sessions
 
-export type SessionState = 'new' | 'connecting' | 'ringing' | 'early_media' | 'answered' | 'ended'
+/**
+ * Phone Sessions report `answered`. WebSocket Sessions have reported `connected`
+ * in its place since 2026-11-03, and `reconnecting` during the up to 30 seconds
+ * of automatic recovery after an unexpected loss of the connection.
+ */
+export type SessionState =
+  'new' | 'connecting' | 'connected' | 'reconnecting' | 'ringing' | 'early_media' | 'answered' | 'ended'
 
 export type SessionType = 'phone_in' | 'phone_out' | 'sip' | 'webrtc' | 'websocket' | 'unknown'
 
@@ -308,13 +314,14 @@ export type DtmfSequenceItem =
 /**
  * Only `mono` is accepted.
  *
- * `stereo` was documented until 2026-09-22, when the platform corrected the
- * documentation rather than the gateway: it had never been supported. Verified
- * live on 2026-10-26, `stereo` answers
- * `400 The "channels" field must be one of: mono`. The type was narrowed to
- * match, so the mistake fails at compile time instead of on a live call.
+ * `stereo` was withdrawn from the documentation on 2026-09-22 as never having
+ * worked, and announced as supported on 2026-11-04: the left channel is what the
+ * Session received, the right what was sent to it, and it needs
+ * `direction: 'both'`. Verified live on the announcement day, the gateway still
+ * answers `400 The "channels" field must be one of: mono`, so check before
+ * relying on it.
  */
-export type RecordingChannels = 'mono'
+export type RecordingChannels = 'mono' | 'stereo'
 
 /**
  * Only `both`, the mix of what the far end says and what is played to them.

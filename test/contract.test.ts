@@ -63,11 +63,13 @@ function clientThatCaptures(respondWith: unknown = { operation_uuid: 'op-1', sta
 }
 
 describe('correlation id placement', () => {
-  it('sends the correlation id as the Operation-Id header', async () => {
+  it('sends the correlation id as the Operation-UUID header', async () => {
     const { client, calls } = clientThatCaptures()
     await client.sessions.answer('sess-1', { operationId: 'op-abc' })
 
-    expect(calls[0]!.headers['Operation-Id']).toBe('op-abc')
+    expect(calls[0]!.headers['Operation-UUID']).toBe('op-abc')
+    // The gateway ignores the pre-2026-11-02 name without an error.
+    expect(calls[0]!.headers['Operation-Id']).toBeUndefined()
   })
 
   it('never puts operation_uuid in a request body', async () => {

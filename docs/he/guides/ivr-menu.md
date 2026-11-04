@@ -197,7 +197,7 @@ try {
   }).promise
 
   await voice.rooms.addMember(roomId, agentSession)
-  await voice.rooms.playbackPlay(roomId, { type: 'files', urls: [audio('hold-music')], loop: true })
+  await playHoldMusic(roomId)
 } catch {
   await voice.call(callerSession).play([audio('no-agent-available')])
   await voice.call(callerSession).hangup()
@@ -212,10 +212,23 @@ try {
 אלה אותו אירוע. ניקוי החדר חשוב: חדרים נספרים מול תקרה פר-אפליקציה, והמקום מתפנה
 רק כשהמחיקה מסתיימת.
 
-שים לב שמוזיקת ההמתנה משתמשת ב-`rooms.playbackPlay` עם `loop: true` ולא ממתינים
-לסיומה. `room.play()` בשכבה 2 זורק על `loop: true` בכוונה - השמעה בלולאה לעולם
-אינה נגמרת, ולכן המתנה לה הייתה נתקעת לנצח. השתמש ב-
-`room.startPlaying(urls, { loop: true })` כשאתה רוצה את הידית של שכבה 2.
+השמעה בחדר הפסיקה לתמוך בלולאה ב-2.11.2026, ולכן מוזיקת ההמתנה חוזרת על עצמה
+כשכל סבב שמסתיים מפעיל את הסבב הבא:
+
+```ts
+async function playHoldMusic(roomId: string) {
+  const source = { type: 'files' as const, urls: [audio('hold-music')] }
+  const stop = events.on('room.playback.ended', (event) => {
+    if (event.roomId !== roomId || event.reason !== 'completed') return
+    // Fails once the room is gone, which is the signal to stop.
+    voice.rooms.playbackPlay(roomId, source).catch(() => stop())
+  })
+  await voice.rooms.playbackPlay(roomId, source)
+}
+```
+
+המאזין נרשם לפני הבקשה הראשונה, ו-`reason: 'completed'` הוא מה שמונע מעצירה
+מכוונת להפעיל את המוזיקה מחדש.
 
 ---
 

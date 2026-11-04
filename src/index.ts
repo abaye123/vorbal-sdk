@@ -35,7 +35,6 @@ export type {
   CommandOptions,
   IdempotentCommandOptions,
   ListSessionsResult,
-  PlayFilesLooping,
   PushAudioBody,
   PushAudioOptions,
   PushCredentials,

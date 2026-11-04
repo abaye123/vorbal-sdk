@@ -95,18 +95,17 @@ room, `'in'` is how loudly they are heard, `'both'` is the default.
 
 ```ts
 await room.play([audio('announcement')])                       // waits for the end
-const opId = await room.startPlaying([audio('hold-music')], { loop: true })
+const opId = await room.startPlaying([audio('hold-music')])     // does not wait
 room.stopPlaying()
 room.pausePlaying()
 room.resumePlaying()
 ```
 
-Room playback has one capability session playback does not: **`loop`**. It is
-what makes hold music practical.
-
-`room.play()` **throws** on `loop: true`, deliberately. A looping playback never
-ends, so awaiting `room.playback.ended` would hang until the timeout. The error
-points you at `startPlaying()`.
+Each request plays once. **`loop` was removed on 2026-11-02**: to repeat, send a
+new request when `room.playback.ended` arrives with `reason: 'completed'`. The
+[IVR guide](./ivr-menu.md) has a hold music helper that does this. The library
+throws on `loop: true` rather than dropping it, because hold music that quietly
+plays once and stops is worse than an error.
 
 Playback mixes with speech rather than replacing it, which is what makes
 background music work. Set the playback volume low - around 30 to 50 - or the

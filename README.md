@@ -91,7 +91,7 @@ application, claim the delivery for exactly-once processing, then dispatch.
 The `aud` check matters: verification keys are shared across the cluster, so a
 valid delivery addressed to another application would otherwise pass.
 
-**Correlation and retries.** `Operation-Id` on every command, `Idempotency-Key`
+**Correlation and retries.** `Operation-UUID` on every command, `Idempotency-Key`
 on every mutation with byte-identical retries, and `429`/`529` handling that
 honours the platform's `Retry-After` header.
 

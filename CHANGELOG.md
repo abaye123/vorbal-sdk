@@ -10,6 +10,44 @@ note which changes were forced by the platform. Those are the ones worth reading
 twice: a platform-driven change can be breaking for you even when it is only a
 patch here.
 
+## [0.4.0] - 2026-11-04
+
+Follows the platform from 2026-10-25 to 2026-11-04. **Upgrade promptly:** the
+header rename below breaks event correlation on every earlier version. Claims
+marked *verified* were checked against `api.vorbal.dev` on 2026-11-04.
+
+### Changed
+
+- The correlation id is sent as `Operation-UUID` instead of `Operation-Id`
+  (platform-driven, 2026-11-02). *Verified:* the gateway validates the new name
+  and ignores the old one without an error, minting its own id. So on earlier
+  versions commands still succeed, but their events carry an id the client never
+  chose, and layer 2 calls such as `call.play()` wait until they time out. The
+  `operationId` option and `operation_uuid` fields keep their names.
+- **Breaking:** room playback no longer accepts `loop` (platform-driven,
+  2026-11-02). It is gone from `rooms.playbackPlay`, `room.play` and
+  `room.startPlaying`, the `PlayFilesLooping` type is removed, and `loop: true`
+  throws a `TypeError` instead of quietly playing once. To repeat, send a new
+  request on `room.playback.ended` with `reason: 'completed'`; the IVR guide
+  has a helper. Not verified live: the route looks up the room before validating
+  the body, so a fake room id cannot show how the gateway treats the field.
+- `voice.reconcile()` also lists `connected` and `reconnecting` Sessions. Without
+  this it would have missed every live WebSocket Session.
+
+### Added
+
+- `connected` and `reconnecting` in `SessionState` (2026-11-03). *Verified* as
+  accepted list filters.
+- `stereo` in `RecordingChannels` (2026-11-04). *Verified* not yet deployed: the
+  gateway still answers `400` on the day it was announced.
+
+### Documented
+
+- WebSocket Sessions reconnect automatically for up to 30 seconds (2026-11-03).
+- Use a new `Operation-UUID` for every new command (2026-11-02).
+- Three concurrent `liveUrl` listeners per recording, then HTTP 429 (2026-10-25).
+- SMS progress events depend on a delivery-report integration (2026-11-04).
+
 ## [0.3.0] - 2026-10-26
 
 Six weeks of platform changes, from 2026-09-16 to 2026-10-22. Breaking only at

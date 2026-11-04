@@ -19,6 +19,7 @@ import type {
   RoomPlaybackEndedEvent,
 } from './webhooks/events.js'
 import { MissingRouterError } from './call.js'
+import { assertNoLoop } from './resources.js'
 
 export interface RoomDeps {
   rooms: RoomsResource
@@ -26,8 +27,6 @@ export interface RoomDeps {
 }
 
 export interface RoomPlayOptions {
-  /** Replay from the beginning each time it finishes. Rooms only. */
-  loop?: boolean
   /** Only valid with exactly one file. */
   offsetMs?: number
   timeoutMs?: number
@@ -139,13 +138,10 @@ export class Room {
   /**
    * Plays into the room mix and resolves when playback ends.
    *
-   * With `loop` the audio repeats until something stops it, so awaiting would
-   * never return; use `startPlaying()` for that case.
+   * Each call plays once; see {@link RoomsResource.playbackPlay} for repeating.
    */
   async play(urls: string[], options: RoomPlayOptions = {}): Promise<RoomPlaybackEndedEvent> {
-    if (options.loop) {
-      throw new TypeError('play(): a looping playback never ends. Use startPlaying() and stop it explicitly.')
-    }
+    assertNoLoop(options)
     const router = this.#router('play')
     return router.runCommand<RoomPlaybackEndedEvent>(
       (operationId) =>
@@ -163,13 +159,10 @@ export class Room {
     )
   }
 
-  /** Starts playback without waiting. The right choice for hold music. */
-  async startPlaying(urls: string[], options: { loop?: boolean } = {}): Promise<string> {
-    const ack = await this.#deps.rooms.playbackPlay(this.roomId, {
-      type: 'files',
-      urls,
-      loop: Boolean(options.loop),
-    })
+  /** Starts playback without waiting. Plays once, like {@link Room.play}. */
+  async startPlaying(urls: string[], options: object = {}): Promise<string> {
+    assertNoLoop(options)
+    const ack = await this.#deps.rooms.playbackPlay(this.roomId, { type: 'files', urls })
     return ack.operationUuid
   }
 
