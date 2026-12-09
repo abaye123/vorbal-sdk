@@ -8,6 +8,7 @@ export default defineConfig({
     fastify: 'src/adapters/fastify.ts',
     redis: 'src/adapters/redis.ts',
     tts: 'src/tts.ts',
+    management: 'src/management/index.ts',
   },
   format: ['esm', 'cjs'],
   dts: true,

@@ -7,7 +7,8 @@
     "src/adapters/express.ts",
     "src/adapters/fastify.ts",
     "src/adapters/redis.ts",
-    "src/tts.ts"
+    "src/tts.ts",
+    "src/management/index.ts"
   ],
   "entryPointStrategy": "expand",
   "tsconfig": "tsconfig.json",

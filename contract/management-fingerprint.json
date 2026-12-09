@@ -1,0 +1,667 @@
+{
+  "servers": [
+    "https://api.vorbal.io"
+  ],
+  "security": [
+    "bearerAuth"
+  ],
+  "operations": {
+    "DELETE /api/v1/organizations/{organization}": {
+      "operationId": "organizations_deleteOrganization",
+      "params": [
+        "path:organization*"
+      ],
+      "body": null
+    },
+    "DELETE /api/v1/organizations/{organization}/apps/{app}": {
+      "operationId": "apps_deleteApp",
+      "params": [
+        "path:app*",
+        "path:organization*"
+      ],
+      "body": null
+    },
+    "DELETE /api/v1/organizations/{organization}/invitations/{invitation}": {
+      "operationId": "invitations_deleteInvitation",
+      "params": [
+        "path:invitation*",
+        "path:organization*"
+      ],
+      "body": null
+    },
+    "DELETE /api/v1/organizations/{organization}/keys/{key}": {
+      "operationId": "apiKeys_deleteKey",
+      "params": [
+        "path:key*",
+        "path:organization*"
+      ],
+      "body": null
+    },
+    "DELETE /api/v1/organizations/{organization}/members/{user}": {
+      "operationId": "members_deleteMember",
+      "params": [
+        "path:organization*",
+        "path:user*"
+      ],
+      "body": null
+    },
+    "DELETE /api/v1/organizations/{organization}/numbers/{number}": {
+      "operationId": "numbers_deleteNumber",
+      "params": [
+        "path:number*",
+        "path:organization*"
+      ],
+      "body": null
+    },
+    "DELETE /api/v1/organizations/{organization}/numbers/{number}/release": {
+      "operationId": "numbers_cancelNumberRelease",
+      "params": [
+        "path:number*",
+        "path:organization*"
+      ],
+      "body": null
+    },
+    "DELETE /api/v1/organizations/{organization}/sender_ids/{kind}/{value}": {
+      "operationId": "senderIDs_removeSenderID",
+      "params": [
+        "path:kind*",
+        "path:organization*",
+        "path:value*"
+      ],
+      "body": null
+    },
+    "GET /api/v1/organizations": {
+      "operationId": "organizations_listOrganizations",
+      "params": [
+        "query:page_size",
+        "query:page_token"
+      ],
+      "body": null
+    },
+    "GET /api/v1/organizations/{organization}": {
+      "operationId": "organizations_getOrganization",
+      "params": [
+        "path:organization*"
+      ],
+      "body": null
+    },
+    "GET /api/v1/organizations/{organization}/apps": {
+      "operationId": "apps_listApps",
+      "params": [
+        "path:organization*",
+        "query:page_size",
+        "query:page_token"
+      ],
+      "body": null
+    },
+    "GET /api/v1/organizations/{organization}/apps/{app}": {
+      "operationId": "apps_getApp",
+      "params": [
+        "path:app*",
+        "path:organization*"
+      ],
+      "body": null
+    },
+    "GET /api/v1/organizations/{organization}/apps/{app}/performance": {
+      "operationId": "usage_getAppPerformance",
+      "params": [
+        "path:app*",
+        "path:organization*",
+        "query:range"
+      ],
+      "body": null
+    },
+    "GET /api/v1/organizations/{organization}/apps/{app}/usage/recordings": {
+      "operationId": "usage_listAppRecordingUsage",
+      "params": [
+        "path:app*",
+        "path:organization*",
+        "query:end_time*",
+        "query:page_size",
+        "query:page_token",
+        "query:start_time*"
+      ],
+      "body": null
+    },
+    "GET /api/v1/organizations/{organization}/apps/{app}/usage/rooms": {
+      "operationId": "usage_listAppRoomUsage",
+      "params": [
+        "path:app*",
+        "path:organization*",
+        "query:end_time*",
+        "query:page_size",
+        "query:page_token",
+        "query:start_time*"
+      ],
+      "body": null
+    },
+    "GET /api/v1/organizations/{organization}/apps/{app}/usage/sessions": {
+      "operationId": "usage_listAppSessionUsage",
+      "params": [
+        "path:app*",
+        "path:organization*",
+        "query:end_time*",
+        "query:page_size",
+        "query:page_token",
+        "query:start_time*"
+      ],
+      "body": null
+    },
+    "GET /api/v1/organizations/{organization}/audit-events": {
+      "operationId": "auditLog_listAuditEvents",
+      "params": [
+        "path:organization*",
+        "query:action",
+        "query:actor",
+        "query:end_time",
+        "query:include_reads",
+        "query:page_size",
+        "query:page_token",
+        "query:start_time"
+      ],
+      "body": null
+    },
+    "GET /api/v1/organizations/{organization}/audit-events/{event}": {
+      "operationId": "auditLog_getAuditEvent",
+      "params": [
+        "path:event*",
+        "path:organization*"
+      ],
+      "body": null
+    },
+    "GET /api/v1/organizations/{organization}/billing": {
+      "operationId": "billing_getBilling",
+      "params": [
+        "path:organization*"
+      ],
+      "body": null
+    },
+    "GET /api/v1/organizations/{organization}/children": {
+      "operationId": "organizations_listChildOrganizations",
+      "params": [
+        "path:organization*",
+        "query:page_size",
+        "query:page_token"
+      ],
+      "body": null
+    },
+    "GET /api/v1/organizations/{organization}/invitations": {
+      "operationId": "invitations_listInvitations",
+      "params": [
+        "path:organization*",
+        "query:page_size",
+        "query:page_token",
+        "query:status"
+      ],
+      "body": null
+    },
+    "GET /api/v1/organizations/{organization}/invitations/{invitation}": {
+      "operationId": "invitations_getInvitation",
+      "params": [
+        "path:invitation*",
+        "path:organization*"
+      ],
+      "body": null
+    },
+    "GET /api/v1/organizations/{organization}/keys": {
+      "operationId": "apiKeys_listKeys",
+      "params": [
+        "path:organization*",
+        "query:created_by",
+        "query:page_size",
+        "query:page_token"
+      ],
+      "body": null
+    },
+    "GET /api/v1/organizations/{organization}/keys/{key}": {
+      "operationId": "apiKeys_getKey",
+      "params": [
+        "path:key*",
+        "path:organization*"
+      ],
+      "body": null
+    },
+    "GET /api/v1/organizations/{organization}/members": {
+      "operationId": "members_listMembers",
+      "params": [
+        "path:organization*",
+        "query:page_size",
+        "query:page_token"
+      ],
+      "body": null
+    },
+    "GET /api/v1/organizations/{organization}/members/{user}": {
+      "operationId": "members_getMember",
+      "params": [
+        "path:organization*",
+        "path:user*"
+      ],
+      "body": null
+    },
+    "GET /api/v1/organizations/{organization}/numbers": {
+      "operationId": "numbers_listNumbers",
+      "params": [
+        "path:organization*",
+        "query:app",
+        "query:page_size",
+        "query:page_token",
+        "query:type",
+        "query:unassigned"
+      ],
+      "body": null
+    },
+    "GET /api/v1/organizations/{organization}/numbers/{number}": {
+      "operationId": "numbers_getNumber",
+      "params": [
+        "path:number*",
+        "path:organization*"
+      ],
+      "body": null
+    },
+    "GET /api/v1/organizations/{organization}/plans": {
+      "operationId": "plans_listPlans",
+      "params": [
+        "path:organization*",
+        "query:coupon"
+      ],
+      "body": null
+    },
+    "GET /api/v1/organizations/{organization}/sender_ids": {
+      "operationId": "senderIDs_getSenderIDs",
+      "params": [
+        "path:organization*"
+      ],
+      "body": null
+    },
+    "GET /api/v1/organizations/{organization}/tickets": {
+      "operationId": "tickets_listTickets",
+      "params": [
+        "path:organization*",
+        "query:page_size",
+        "query:page_token",
+        "query:status"
+      ],
+      "body": null
+    },
+    "GET /api/v1/organizations/{organization}/tickets/{ticket}": {
+      "operationId": "tickets_getTicket",
+      "params": [
+        "path:organization*",
+        "path:ticket*"
+      ],
+      "body": null
+    },
+    "GET /api/v1/organizations/{organization}/tickets/{ticket}/messages": {
+      "operationId": "tickets_listTicketMessages",
+      "params": [
+        "path:organization*",
+        "path:ticket*",
+        "query:page_size",
+        "query:page_token"
+      ],
+      "body": null
+    },
+    "GET /api/v1/organizations/{organization}/usage": {
+      "operationId": "usage_getUsage",
+      "params": [
+        "path:organization*",
+        "query:app",
+        "query:page_size",
+        "query:page_token"
+      ],
+      "body": null
+    },
+    "GET /api/v1/organizations/{organization}/usage/summaries": {
+      "operationId": "usage_listUsageSummaries",
+      "params": [
+        "path:organization*",
+        "query:app",
+        "query:end_time*",
+        "query:page_size",
+        "query:page_token",
+        "query:start_time*"
+      ],
+      "body": null
+    },
+    "GET /api/v1/organizations/{organization}/verifications/{verification}": {
+      "operationId": "organizations_getCallerIDVerification",
+      "params": [
+        "path:organization*",
+        "path:verification*"
+      ],
+      "body": null
+    },
+    "GET /api/v1/user": {
+      "operationId": "user_getUser",
+      "params": [],
+      "body": null
+    },
+    "PATCH /api/v1/organizations/{organization}": {
+      "operationId": "organizations_updateOrganization",
+      "params": [
+        "path:organization*"
+      ],
+      "body": {
+        "required": [],
+        "fields": {
+          "name": "string",
+          "require_mfa": "boolean"
+        }
+      }
+    },
+    "PATCH /api/v1/organizations/{organization}/apps/{app}": {
+      "operationId": "apps_updateApp",
+      "params": [
+        "path:app*",
+        "path:organization*"
+      ],
+      "body": {
+        "required": [],
+        "fields": {
+          "blocked_events": "array|null",
+          "disabled": "boolean",
+          "webhook_url": "string|null"
+        }
+      }
+    },
+    "PATCH /api/v1/organizations/{organization}/billing": {
+      "operationId": "billing_updateBilling",
+      "params": [
+        "path:organization*"
+      ],
+      "body": {
+        "required": [],
+        "fields": {
+          "next_cycle": {
+            "required": [],
+            "fields": {
+              "app_licenses": "integer|null",
+              "extra_numbers": "integer|null",
+              "packages": "array|null"
+            }
+          },
+          "overage": {
+            "array": {
+              "required": [
+                "meter",
+                "policy"
+              ],
+              "fields": {
+                "cap": "integer",
+                "meter": "string[call_minutes,outbound_minutes,sms]",
+                "policy": "string[block,continue,upgrade]"
+              }
+            }
+          }
+        }
+      }
+    },
+    "PATCH /api/v1/organizations/{organization}/keys/{key}": {
+      "operationId": "apiKeys_updateKey",
+      "params": [
+        "path:key*",
+        "path:organization*"
+      ],
+      "body": {
+        "required": [],
+        "fields": {
+          "expires_at": "string|null",
+          "name": "string",
+          "permissions": "array|null",
+          "scope": "array|null"
+        }
+      }
+    },
+    "PATCH /api/v1/organizations/{organization}/members/{user}": {
+      "operationId": "members_updateMember",
+      "params": [
+        "path:organization*",
+        "path:user*"
+      ],
+      "body": {
+        "required": [
+          "role"
+        ],
+        "fields": {
+          "role": "string[admin,billing,developer,owner,viewer]"
+        }
+      }
+    },
+    "PATCH /api/v1/organizations/{organization}/numbers/{number}": {
+      "operationId": "numbers_updateNumber",
+      "params": [
+        "path:number*",
+        "path:organization*"
+      ],
+      "body": {
+        "required": [],
+        "fields": {
+          "caller_id_apps": "array|null",
+          "fax_sender_apps": "array|null",
+          "inbound_app": "string|null",
+          "sms_sender_apps": "array|null"
+        }
+      }
+    },
+    "PATCH /api/v1/organizations/{organization}/sender_ids/{kind}/{value}": {
+      "operationId": "senderIDs_updateSenderIDApps",
+      "params": [
+        "path:kind*",
+        "path:organization*",
+        "path:value*"
+      ],
+      "body": {
+        "required": [
+          "apps"
+        ],
+        "fields": {
+          "apps": {
+            "array": "string"
+          }
+        }
+      }
+    },
+    "POST /api/v1/invitations/{invitation}:accept": {
+      "operationId": "invitations_acceptInvitation",
+      "params": [
+        "header:Idempotency-Key",
+        "path:invitation*"
+      ],
+      "body": null
+    },
+    "POST /api/v1/organizations": {
+      "operationId": "organizations_createOrganization",
+      "params": [
+        "header:Idempotency-Key"
+      ],
+      "body": {
+        "required": [
+          "name"
+        ],
+        "fields": {
+          "name": "string",
+          "parent": "string",
+          "require_mfa": "boolean"
+        }
+      }
+    },
+    "POST /api/v1/organizations/{organization}/apps": {
+      "operationId": "apps_createApp",
+      "params": [
+        "header:Idempotency-Key",
+        "path:organization*"
+      ],
+      "body": {
+        "required": [],
+        "fields": {
+          "blocked_events": {
+            "array": "string"
+          },
+          "webhook_url": "string"
+        }
+      }
+    },
+    "POST /api/v1/organizations/{organization}/invitations": {
+      "operationId": "invitations_createInvitation",
+      "params": [
+        "header:Idempotency-Key",
+        "path:organization*"
+      ],
+      "body": {
+        "required": [
+          "email",
+          "role"
+        ],
+        "fields": {
+          "email": "string",
+          "role": "string[admin,billing,developer,owner,viewer]"
+        }
+      }
+    },
+    "POST /api/v1/organizations/{organization}/invitations/{invitation}:resend": {
+      "operationId": "invitations_resendInvitation",
+      "params": [
+        "header:Idempotency-Key",
+        "path:invitation*",
+        "path:organization*"
+      ],
+      "body": null
+    },
+    "POST /api/v1/organizations/{organization}/keys": {
+      "operationId": "apiKeys_createKey",
+      "params": [
+        "header:Idempotency-Key",
+        "path:organization*"
+      ],
+      "body": {
+        "required": [
+          "name",
+          "permissions"
+        ],
+        "fields": {
+          "expires_at": "string|null",
+          "name": "string",
+          "permissions": {
+            "array": "string"
+          },
+          "scope": "array|null"
+        }
+      }
+    },
+    "POST /api/v1/organizations/{organization}/keys/{key}:rotate": {
+      "operationId": "apiKeys_rotateKey",
+      "params": [
+        "header:Idempotency-Key",
+        "path:key*",
+        "path:organization*"
+      ],
+      "body": null
+    },
+    "POST /api/v1/organizations/{organization}/numbers": {
+      "operationId": "numbers_createNumber",
+      "params": [
+        "header:Idempotency-Key",
+        "path:organization*"
+      ],
+      "body": {
+        "required": [
+          "number"
+        ],
+        "fields": {
+          "number": "string",
+          "type": "string[fax,phone]"
+        }
+      }
+    },
+    "POST /api/v1/organizations/{organization}/tickets": {
+      "operationId": "tickets_createTicket",
+      "params": [
+        "header:Idempotency-Key",
+        "path:organization*"
+      ],
+      "body": {
+        "required": [
+          "message",
+          "subject",
+          "type"
+        ],
+        "fields": {
+          "actual": "string",
+          "agent": "string",
+          "expected": "string",
+          "impact": "string[blocked,minor,worked_around]",
+          "message": "string",
+          "subject": "string",
+          "support_id": "string",
+          "task": "string",
+          "type": "string[bug,feature_request,friction,question]"
+        }
+      }
+    },
+    "POST /api/v1/organizations/{organization}/tickets/{ticket}:close": {
+      "operationId": "tickets_closeTicket",
+      "params": [
+        "path:organization*",
+        "path:ticket*"
+      ],
+      "body": null
+    },
+    "POST /api/v1/organizations/{organization}/tickets/{ticket}/messages": {
+      "operationId": "tickets_createTicketMessage",
+      "params": [
+        "header:Idempotency-Key",
+        "path:organization*",
+        "path:ticket*"
+      ],
+      "body": {
+        "required": [
+          "text"
+        ],
+        "fields": {
+          "text": "string"
+        }
+      }
+    },
+    "POST /api/v1/organizations/{organization}/verifications": {
+      "operationId": "organizations_createCallerIDVerification",
+      "params": [
+        "path:organization*"
+      ],
+      "body": {
+        "required": [
+          "number"
+        ],
+        "fields": {
+          "apps": {
+            "array": "string"
+          },
+          "method": "string[call,sms]",
+          "number": "string"
+        }
+      }
+    },
+    "POST /api/v1/organizations/{organization}/verifications/{verification}:confirm": {
+      "operationId": "organizations_confirmCallerIDVerification",
+      "params": [
+        "path:organization*",
+        "path:verification*"
+      ],
+      "body": {
+        "required": [
+          "code"
+        ],
+        "fields": {
+          "code": "string"
+        }
+      }
+    },
+    "PUT /api/v1/organizations/{organization}/numbers/{number}/release": {
+      "operationId": "numbers_setNumberRelease",
+      "params": [
+        "path:number*",
+        "path:organization*"
+      ],
+      "body": null
+    }
+  }
+}
