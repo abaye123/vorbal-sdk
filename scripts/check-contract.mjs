@@ -24,7 +24,13 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const SNAPSHOT = join(ROOT, 'contract', 'openapi-fingerprint.json')
-const SPEC_URL = process.env.VOICE_OPENAPI_URL ?? 'https://docs.vorbal.dev/openapi.json'
+/*
+ * Since 2026-11-30 the platform lives under `vorbal.io`, and the documentation
+ * splits its contract into three documents: the Voice API this library wraps,
+ * the Management API and the Restricted API. The old `openapi.json` URL now
+ * serves an HTML page that links to the three, so it is not a spec any more.
+ */
+const SPEC_URL = process.env.VOICE_OPENAPI_URL ?? 'https://docs.vorbal.io/openapi/voice-api.json'
 
 const update = process.argv.includes('--update')
 
@@ -122,7 +128,20 @@ if (!response.ok) {
   console.error(`Could not download the spec: HTTP ${response.status}`)
   process.exit(2)
 }
-const current = fingerprint(await response.json())
+// A moved spec has answered with an HTML page and a `200`, which used to crash
+// the parse with a stack trace that said nothing about the move.
+const text = await response.text()
+let spec
+try {
+  spec = JSON.parse(text)
+} catch {
+  console.error(
+    `The spec URL did not return JSON (Content-Type: ${response.headers.get('content-type') ?? 'none'}).\n` +
+      `It may have moved. Fetched: ${response.url || SPEC_URL}`,
+  )
+  process.exit(2)
+}
+const current = fingerprint(spec)
 
 if (update || !existsSync(SNAPSHOT)) {
   mkdirSync(dirname(SNAPSHOT), { recursive: true })
@@ -150,6 +169,6 @@ console.error(
   '\nReview each change, update the client where needed, then accept the new contract with:\n' +
     '  npm run check:contract -- --update\n' +
     '\nThe changelog is the most reliable source; the OpenAPI document has lagged it by a day or more:\n' +
-    '  https://docs.vorbal.dev/api/api-changelog.md',
+    '  https://docs.vorbal.io/api/api-changelog.md',
 )
 process.exit(1)
