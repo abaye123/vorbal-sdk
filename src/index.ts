@@ -50,6 +50,7 @@ export {
   VoiceRouteNotFoundError,
   VoiceConflictError,
   VoiceRoomFullError,
+  VoiceRoomNotEmptyError,
   VoiceRecordingLimitError,
   VoiceRequestInProgressError,
   VoiceValidationError,

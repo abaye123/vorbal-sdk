@@ -357,9 +357,17 @@ export class Room {
    * The delete request is acknowledged immediately; `room.deleted` follows when
    * teardown finishes, or with `reason: "timeout"` if confirmation never comes.
    * The room's slot against the per-app cap frees only once that completes.
+   *
+   * Since 2026-11-04 the room must be empty: otherwise this rejects with
+   * `VoiceRoomNotEmptyError` and the room is untouched. Pass
+   * `evictParticipants` to remove everyone first and wait for each to leave.
    */
-  async delete(options: { timeoutMs?: number } = {}): Promise<RoomDeletedEvent> {
+  async delete(options: { timeoutMs?: number; evictParticipants?: boolean } = {}): Promise<RoomDeletedEvent> {
     const router = this.#router('delete')
+    if (options.evictParticipants) {
+      const participants = await this.participants()
+      await Promise.all(participants.map((p) => this.remove(p.uuid, { timeoutMs: options.timeoutMs })))
+    }
     const wait = router.waitFor<RoomDeletedEvent>({
       roomId: this.roomId,
       resolveOn: ['room.deleted'],

@@ -15,6 +15,8 @@ export type VoiceErrorCode =
   | 'conflict'
   | 'recording_not_active'
   | 'room_full'
+  /** Deleting a room that still has participants. See {@link VoiceRoomNotEmptyError}. */
+  | 'room_not_empty'
   | 'rate_limited'
   | 'playback_source_error'
   | 'unavailable'
@@ -190,6 +192,16 @@ export class VoiceConflictError extends VoiceError {}
 
 /** 409 with `code: room_full`. A count cap, not a rate limit: there is no Retry-After. */
 export class VoiceRoomFullError extends VoiceConflictError {}
+
+/**
+ * 409 with `code: room_not_empty`: a room is deleted only once it is empty.
+ *
+ * Since 2026-11-04. Before, the delete answered `202` and disconnected
+ * everyone; now the room is left as it was. A participant still joining, or one
+ * whose removal has not finished, counts. Remove each participant, wait for its
+ * `room.participant.left`, then delete again.
+ */
+export class VoiceRoomNotEmptyError extends VoiceConflictError {}
 
 /**
  * 409 with `code: concurrent_recording_limit_reached`: the Session already has
@@ -392,6 +404,7 @@ export function errorFromResponse(context: VoiceErrorContext & { operationId?: s
   const message = describe(context)
 
   if (code === 'room_full') return new VoiceRoomFullError(message, context)
+  if (code === 'room_not_empty') return new VoiceRoomNotEmptyError(message, context)
   // A malformed or missing Authorization header is reported as a 400, so the
   // status alone would file it under "fix your request body" when the thing to
   // fix is the credentials.

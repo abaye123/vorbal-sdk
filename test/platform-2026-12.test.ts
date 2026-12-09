@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { EventRouter, VoiceClient } from '../src/index.js'
+import { EventRouter, VoiceClient, VoiceRoomNotEmptyError } from '../src/index.js'
 import { normaliseEvent } from '../src/webhooks/normalise.js'
 
 /**
@@ -295,5 +295,85 @@ describe('recording layouts (2026-11-04 and 2026-11-05)', () => {
     )
     expect(event).toMatchObject({ event: 'recording.failed', roomId: 'room-1', recordingUuid: 'rec_1' })
     expect((event as { sessionUuid?: string }).sessionUuid).toBeUndefined()
+  })
+})
+
+describe('deleting an occupied room (2026-11-04)', () => {
+  it('surfaces room_not_empty as its own error', async () => {
+    const fakeFetch: typeof fetch = async () =>
+      new Response(JSON.stringify({ code: 'room_not_empty', message: 'Room is not empty' }), { status: 409 })
+    const client = new VoiceClient({
+      appUuid: 'a',
+      apiKey: 'b',
+      baseUrl: 'https://gw.test',
+      fetch: fakeFetch,
+    })
+
+    await expect(client.rooms.delete('room-1')).rejects.toBeInstanceOf(VoiceRoomNotEmptyError)
+  })
+
+  it('evicts every participant and waits for each to leave before deleting', async () => {
+    const order: string[] = []
+    const events = new EventRouter()
+    const fakeFetch: typeof fetch = async (input, init) => {
+      const path = new URL(String(input)).pathname
+      order.push(`${init?.method ?? 'GET'} ${path}`)
+      if (init?.method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            has_more: false,
+            participants: [{ uuid: 'sess-1', audience: { type: 'everyone' }, status: 'joined' }],
+          }),
+        )
+      }
+      if (init?.method === 'DELETE' && path.endsWith('/participants/sess-1')) {
+        queueMicrotask(
+          () =>
+            void events.dispatch(
+              normaliseEvent(
+                {
+                  aud: 'a',
+                  event: 'room.participant.left',
+                  session_uuid: 'sess-1',
+                  room_id: 'room-1',
+                  reason: 'removed',
+                  timestamp: 't',
+                },
+                null,
+              ),
+            ),
+        )
+      }
+      if (init?.method === 'DELETE' && path.endsWith('/rooms/room-1')) {
+        queueMicrotask(
+          () =>
+            void events.dispatch(
+              normaliseEvent(
+                { aud: 'a', event: 'room.deleted', room_id: 'room-1', reason: 'closed', timestamp: 't' },
+                null,
+              ),
+            ),
+        )
+      }
+      return new Response(JSON.stringify({ room_id: 'room-1', status: 'in_progress' }), { status: 202 })
+    }
+    const client = new VoiceClient({
+      appUuid: 'a',
+      apiKey: 'b',
+      baseUrl: 'https://gw.test',
+      fetch: fakeFetch,
+      events,
+    })
+
+    await expect(
+      client.room('room-1').delete({ evictParticipants: true, timeoutMs: 500 }),
+    ).resolves.toMatchObject({
+      event: 'room.deleted',
+    })
+    expect(order).toEqual([
+      'GET /v1/apps/a/rooms/room-1/participants',
+      'DELETE /v1/apps/a/rooms/room-1/participants/sess-1',
+      'DELETE /v1/apps/a/rooms/room-1',
+    ])
   })
 })
