@@ -122,7 +122,8 @@ export class Room {
    * out
    * of the mix rather than an acknowledgement that the removal was booked. It
    * can take correspondingly longer; the `202` from the command still arrives
-   * immediately with `status: "leaving"`.
+   * immediately with `status: "in_progress"`, which was `"leaving"` until
+   * 2026-11-04.
    */
   async remove(
     sessionUuid: SessionUuid,

@@ -628,6 +628,11 @@ export interface RelayOptions {
  */
 export interface CommandAck {
   operationUuid: OperationId
+  /**
+   * Admission, not outcome: since 2026-11-04 every `202` says `in_progress`
+   * where commands used to answer `dialing`, `deleting`, `joining`, `leaving`,
+   * `muted` or `cancelling`. Wait for the terminal webhook to learn the result.
+   */
   status: 'in_progress' | 'completed' | (string & {})
   /** Present when the session was already terminal as the request arrived. */
   alreadyEnded?: true
@@ -635,7 +640,8 @@ export interface CommandAck {
 
 export interface DialAck {
   sessionUuid: SessionUuid
-  status: 'dialing' | (string & {})
+  /** `in_progress` since 2026-11-04; it was `dialing` before. */
+  status: 'in_progress' | (string & {})
 }
 
 /**

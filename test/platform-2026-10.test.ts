@@ -63,13 +63,13 @@ describe('outbound trunk selection (2026-10-21)', () => {
   it('leaves trunk_id and caller_id_session_uuid off the wire unless asked', async () => {
     // The live gateway rejected both with 422 "not allowed" on 2026-10-26, so
     // sending them by default would break every dial.
-    const { client, calls } = capturing({ session_uuid: 's-1', status: 'dialing' })
+    const { client, calls } = capturing({ session_uuid: 's-1', status: 'in_progress' })
     await client.sessions.dial(dial)
     expect(Object.keys(calls[0]!.body).sort()).toEqual(['from', 'max_duration_sec', 'ring_timeout_sec', 'to'])
   })
 
   it('sends them under their wire names when set', async () => {
-    const { client, calls } = capturing({ session_uuid: 's-1', status: 'dialing' })
+    const { client, calls } = capturing({ session_uuid: 's-1', status: 'in_progress' })
     await client.sessions.dial({ ...dial, trunkId: 'hot-1', callerIdSessionUuid: 'sess-in' })
     expect(calls[0]!.body).toMatchObject({ trunk_id: 'hot-1', caller_id_session_uuid: 'sess-in' })
   })
