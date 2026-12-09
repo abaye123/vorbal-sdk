@@ -315,9 +315,20 @@ export interface RecordingEndedEvent extends EventBase, RecordingMedia {
   duration?: number
 }
 
+/**
+ * A recording failed, and this is its last event: no `recording.ended` follows.
+ *
+ * Since 2026-11-11 it is not Session-only. A recording the platform cannot
+ * confirm within about ten seconds is cancelled with this event, and a room
+ * recording reports it too, with `roomId` in place of `sessionUuid` and an
+ * empty `mediaUrl`. Create a new recording to keep recording.
+ */
 export interface RecordingFailedEvent extends EventBase {
   event: 'recording.failed'
-  sessionUuid: SessionUuid
+  /** Present for a Session recording. */
+  sessionUuid?: SessionUuid
+  /** Present for a room recording. */
+  roomId?: RoomId
   recordingUuid: RecordingUuid
   operationUuid: OperationId
   error: string

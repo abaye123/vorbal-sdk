@@ -317,6 +317,10 @@ export class Room {
   /**
    * Records the room mix, resolving once the audio is confirmed to be reaching
    * storage. A room recording keeps running while the room is empty.
+   *
+   * Rejects on `recording.failed`, which a room recording has emitted since
+   * 2026-11-11 when the platform cannot confirm it within about ten seconds.
+   * Before that the room emitted nothing and this waited out its timeout.
    */
   async record(options: { timeoutMs?: number } = {}): Promise<RoomRecordingHandle> {
     const router = this.#router('record')
@@ -325,6 +329,7 @@ export class Room {
       {
         roomId: this.roomId,
         resolveOn: ['recording.became_available'],
+        rejectOn: ['recording.failed'],
         timeoutMs: options.timeoutMs ?? 30_000,
       },
     )

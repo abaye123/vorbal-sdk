@@ -327,24 +327,32 @@ export type DtmfSequenceItem =
 // ---------------------------------------------------------------- recording
 
 /**
- * Only `mono` is accepted.
+ * One mixed channel, or two.
  *
- * `stereo` was withdrawn from the documentation on 2026-09-22 as never having
- * worked, and announced as supported on 2026-11-04: the left channel is what the
- * Session received, the right what was sent to it, and it needs
- * `direction: 'both'`. Verified live on the announcement day, the gateway still
- * answers `400 The "channels" field must be one of: mono`, so check before
- * relying on it.
+ * `dual` records `direction: 'both'` with the left channel holding what the
+ * Session received and the right what was sent to it, and is refused with
+ * either single direction. It is the 2026-11-05 name of what was announced as
+ * `stereo` the day before; `stereo` is now refused with `400` and is kept here
+ * only so code naming it fails at the platform rather than at compile time
+ * without explanation. Mono and dual recordings can run side by side.
  */
-export type RecordingChannels = 'mono' | 'stereo'
+export type RecordingChannels =
+  | 'mono'
+  | 'dual'
+  /** @deprecated Refused since 2026-11-05. Use `dual`. */
+  | 'stereo'
 
 /**
- * Only `both`, the mix of what the far end says and what is played to them.
+ * Which audio to record.
  *
- * `session_in` and `session_out` were withdrawn from the documentation with
- * `stereo` and for the same reason; both answer `400` live.
+ * `both` is the mix of what the far end says and what is played to them.
+ * `session_in` records only the audio received from the Session, `session_out`
+ * only the audio sent to it; both need `channels: 'mono'`. A `session_in`
+ * recording on each participant records a room's speakers separately. Added
+ * 2026-11-04, and they run alongside any other recording with their own stop
+ * and masking.
  */
-export type RecordingDirection = 'both'
+export type RecordingDirection = 'both' | 'session_in' | 'session_out'
 
 /**
  * How to record.

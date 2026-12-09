@@ -854,6 +854,12 @@ export class RecordingResource {
     if (options.voiceActivity && !options.enableVoiceActivityEvents) {
       throw new TypeError('start(): voiceActivity requires enableVoiceActivityEvents to be true')
     }
+    if (options.channels === 'stereo') {
+      throw new TypeError("start(): channels 'stereo' was renamed 'dual' on 2026-11-05 and is refused")
+    }
+    if (options.channels === 'dual' && options.direction && options.direction !== 'both') {
+      throw new TypeError(`start(): channels 'dual' needs direction 'both', not '${options.direction}'`)
+    }
     const body: Record<string, unknown> = {
       // Required since 2026-08-30: omitting `channels` answers
       // `400 The "channels" field is required`.

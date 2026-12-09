@@ -227,3 +227,73 @@ describe('room voice activity timing (2026-11-05)', () => {
     expect(rooms[0]).toMatchObject({ voiceActivityEvents: false, voiceActivityConfig: null })
   })
 })
+
+describe('recording layouts (2026-11-04 and 2026-11-05)', () => {
+  it('records both directions on two channels as dual', async () => {
+    const { client, calls } = capturing({
+      operation_uuid: 'op-1',
+      status: 'in_progress',
+      recording_uuid: 'rec_1',
+    })
+    await client.recording.start('sess-1', { channels: 'dual', direction: 'both' })
+    expect(calls[0]!.body).toMatchObject({ channels: 'dual', direction: 'both' })
+  })
+
+  it('records one direction in mono', async () => {
+    const { client, calls } = capturing({
+      operation_uuid: 'op-1',
+      status: 'in_progress',
+      recording_uuid: 'rec_1',
+    })
+    await client.recording.start('sess-1', { direction: 'session_in' })
+    // Mono is the default and the only layout a single direction allows.
+    expect(calls[0]!.body).toMatchObject({ channels: 'mono', direction: 'session_in' })
+  })
+
+  it('refuses the layouts the platform refuses, saying why', async () => {
+    const { client } = capturing()
+    await expect(client.recording.start('sess-1', { channels: 'stereo' })).rejects.toThrow(/renamed 'dual'/)
+    await expect(
+      client.recording.start('sess-1', { channels: 'dual', direction: 'session_out' }),
+    ).rejects.toThrow(/needs direction 'both'/)
+  })
+
+  it('rejects room.record() on a room recording failure instead of timing out', async () => {
+    const { client, events } = capturing({ operation_uuid: 'op-1', status: 'in_progress' })
+    const recording = client.room('room-1').record({ timeoutMs: 500 })
+    await new Promise((r) => setTimeout(r, 0))
+    await events.dispatch(
+      normaliseEvent(
+        {
+          aud: 'app_test',
+          event: 'recording.failed',
+          room_id: 'room-1',
+          recording_uuid: 'rec_1',
+          error: 'recording unavailable',
+          media_url: '',
+          timestamp: '2026-11-11T10:00:00.000Z',
+        },
+        null,
+      ),
+    )
+    await expect(recording).rejects.toMatchObject({ name: 'VoiceCommandFailedError' })
+  })
+
+  it('types a room recording failure, which carries a room and no session', () => {
+    const event = normaliseEvent(
+      {
+        aud: 'app_test',
+        event: 'recording.failed',
+        room_id: 'room-1',
+        recording_uuid: 'rec_1',
+        operation_uuid: 'op-1',
+        error: 'recording unavailable',
+        media_url: '',
+        timestamp: '2026-11-11T10:00:00.000Z',
+      },
+      null,
+    )
+    expect(event).toMatchObject({ event: 'recording.failed', roomId: 'room-1', recordingUuid: 'rec_1' })
+    expect((event as { sessionUuid?: string }).sessionUuid).toBeUndefined()
+  })
+})
