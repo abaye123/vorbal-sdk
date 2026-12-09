@@ -10,6 +10,69 @@ note which changes were forced by the platform. Those are the ones worth reading
 twice: a platform-driven change can be breaking for you even when it is only a
 patch here.
 
+## [0.5.0] - 2026-12-09
+
+Follows the platform from 2026-11-04 to 2026-12-08, and adds the Management API.
+**Nothing in this release was verified against the live API**: every claim
+comes from the platform changelog and the split OpenAPI documents of
+2026-12-09. `pathStyle: 'legacy'` is the escape hatch if the new paths
+misbehave.
+
+### Changed
+
+- **Breaking:** the client addresses `https://api.vorbal.io` under
+  `/v1/apps/{app_uuid}` and sends the API key alone as `Bearer <api_key>`
+  (platform-driven, 2026-11-30 and 2026-12-05). The old host, paths and
+  `app_uuid:api_key` pair are deprecated by the platform but still answer;
+  `pathStyle: 'legacy'` sends them. Push ingest picks its credential style from
+  the ingest URL.
+- **Breaking:** sessions use the unified `established` state, and
+  `session.established`, `session.reconnecting` and `session.reconnected`
+  (platform-driven, 2026-11-05). `session.answered` is aliased to
+  `session.established`; `websocket.connected` is not, because it has no
+  one-to-one successor. `call.answer()` resolves on `session.established`.
+  `sip` left `SessionType`, and lifecycle events carry `type`.
+- **Breaking:** room muting is replaced by participant audiences (2026-11-05).
+  `rooms.setAudience()`, `room.setAudience()`, `room.whisper()` and
+  `room.onAudienceChange()` are new; `mute()` and `unmute()` are deprecated and
+  set the audience to nobody or everyone. A participant reports `audience` and
+  `status`; `muted` is deprecated and derived. Participant volume is a `PATCH`.
+- **Breaking:** `playback.failed` carries its category in `error` and an
+  optional finer `reason` (2026-11-23). `playback.stopped` omits offsets for a
+  playlist (2026-11-11). A failed wait names both.
+- **Breaking:** `DialOptions` is a union: a number with `from`, a forward of a
+  live call with `forwardedSessionUuid` and no `from` (2026-11-22), or a
+  browser `{ identity }` (2026-11-05). `trunkId` is gone, refused since
+  2026-11-15; `callerIdSessionUuid` is deprecated and translated.
+- `messages.list()` follows the pagination added on 2026-11-28 so it still
+  returns every message; `listPage()` and `iterate()` are new.
+- Recording accepts `dual` channels and `session_in`/`session_out` directions;
+  `stereo` is refused locally (2026-11-05).
+- `limits.maxRooms` may be null, and `maxConcurrentDialSetups` is deprecated
+  and always null (2026-11-08, 2026-11-29). `app.update()` refuses an empty
+  webhook URL, as the Merge Patch now does.
+- Digit collection checks a `regex` against the rules the platform enforces
+  since 2026-12-06.
+- `room.delete({ evictParticipants })`, and `VoiceRoomNotEmptyError` for a
+  refused delete of an occupied room (2026-11-04).
+
+### Added
+
+- `vorbal-sdk/management`: a `ManagementClient` for organizations, apps, keys,
+  numbers, sender IDs, caller ID verification, members, invitations, the audit
+  log, support tickets, usage reports and billing. The Restricted API is not
+  wrapped. `check-contract --spec management` watches its contract.
+- Fax: `files.upload()`, `messages.sendFax()`, documents and page counts on
+  messages, received faxes, and the `message.sending`, `message.progress` and
+  `message.received` events (2026-11-18 to 2026-11-20).
+- Browser calling: `clientTokens` (create, list, get, revoke), `identity` on
+  sessions, and the `client.online` and `client.offline` events (2026-11-05 to
+  2026-12-06).
+- `sessions.usage()` and `VoiceUsageNotAvailableError`, a retryable 404
+  (2026-11-14).
+- Room voice activity tuning at creation (`voiceActivity`), MP3 live streams,
+  and the fax numbers in the app configuration.
+
 ## [0.4.0] - 2026-11-04
 
 Follows the platform from 2026-10-25 to 2026-11-04. **Upgrade promptly:** the
