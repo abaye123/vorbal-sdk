@@ -12,7 +12,7 @@ export { EventRouter, MemoryDedupStore, VoiceCommandFailedError } from './router
 export type { EventTransport, DedupStore, WaitOptions, Listener } from './router.js'
 
 export { Transport } from './http.js'
-export type { TransportOptions, RequestOptions, RequestRecord } from './http.js'
+export type { TransportOptions, RequestOptions, RequestRecord, PathStyle } from './http.js'
 
 export {
   SessionsResource,

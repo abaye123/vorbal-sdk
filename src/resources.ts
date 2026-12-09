@@ -1,4 +1,4 @@
-import type { Transport, RequestOptions } from './http.js'
+import { authorizationFor, type Transport, type RequestOptions } from './http.js'
 import { errorFromResponse, VoiceValidationError } from './errors.js'
 import type { VoiceErrorBody } from './errors.js'
 import type {
@@ -107,16 +107,20 @@ export class SessionsResource {
    * of that session that exists.
    */
   async list(query: ListSessionsQuery = {}): Promise<ListSessionsResult> {
-    const raw = await this.t.request<{ sessions: any[]; has_more: boolean }>('GET', '/v1/sessions', {
-      query: {
-        limit: query.limit,
-        state: query.state,
-        caller_id: query.callerId,
-        did: query.did,
-        created_after: query.createdAfter,
-        created_before: query.createdBefore,
+    const raw = await this.t.request<{ sessions: any[]; has_more: boolean }>(
+      'GET',
+      this.t.appPath('/sessions'),
+      {
+        query: {
+          limit: query.limit,
+          state: query.state,
+          caller_id: query.callerId,
+          did: query.did,
+          created_after: query.createdAfter,
+          created_before: query.createdBefore,
+        },
       },
-    })
+    )
     const all = (raw.sessions ?? []).map(toSessionSummary)
     const shadowed = new Set(
       all
@@ -135,7 +139,7 @@ export class SessionsResource {
   }
 
   async get(uuid: SessionUuid): Promise<SessionDetails> {
-    const raw = await this.t.request<any>('GET', `/v1/sessions/${encodeURIComponent(uuid)}`)
+    const raw = await this.t.request<any>('GET', this.t.appPath(`/sessions/${encodeURIComponent(uuid)}`))
     // `state` is the documented name; `status` is what this library used to
     // read, and is kept as a fallback in case a deployment still sends it.
     const state = raw.state ?? raw.status
@@ -158,7 +162,7 @@ export class SessionsResource {
    */
   answer(uuid: SessionUuid, options?: CommandOptions): Promise<CommandAck> {
     return this.t
-      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/answer`, cmd(options))
+      .request<any>('POST', this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/answer`), cmd(options))
       .then(toAck)
   }
 
@@ -174,7 +178,9 @@ export class SessionsResource {
    * know the call has actually ended.
    */
   hangup(uuid: SessionUuid, options?: CommandOptions): Promise<CommandAck> {
-    return this.t.request<any>('DELETE', `/v1/sessions/${encodeURIComponent(uuid)}`, cmd(options)).then(toAck)
+    return this.t
+      .request<any>('DELETE', this.t.appPath(`/sessions/${encodeURIComponent(uuid)}`), cmd(options))
+      .then(toAck)
   }
 
   /**
@@ -190,7 +196,7 @@ export class SessionsResource {
    */
   reject(uuid: SessionUuid, reason: RejectReason, options?: CommandOptions): Promise<CommandAck> {
     return this.t
-      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/reject`, {
+      .request<any>('POST', this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/reject`), {
         ...cmd(options),
         body: { reason },
       })
@@ -206,7 +212,7 @@ export class SessionsResource {
    */
   cancel(uuid: SessionUuid, options?: CommandOptions): Promise<CommandAck> {
     return this.t
-      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/cancel`, cmd(options))
+      .request<any>('POST', this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/cancel`), cmd(options))
       .then(toAck)
   }
 
@@ -223,7 +229,7 @@ export class SessionsResource {
    * destination price at all answers `503`; that is configuration, not load.
    */
   async dial(options: DialOptions, request?: CommandOptions): Promise<DialAck> {
-    const raw = await this.t.request<any>('POST', '/v1/sessions:dial', {
+    const raw = await this.t.request<any>('POST', this.t.appPath('/sessions:dial'), {
       ...cmd(request),
       body: {
         to: options.to,
@@ -271,7 +277,7 @@ export class SessionsResource {
     request?: CommandOptions,
   ): Promise<SessionSummary> {
     assertCanonicalWss(options.url)
-    const raw = await this.t.request<any>('POST', '/v1/sessions:connectWebsocket', {
+    const raw = await this.t.request<any>('POST', this.t.appPath('/sessions:connectWebsocket'), {
       ...cmd(request),
       body: {
         type: 'websocket',
@@ -418,7 +424,7 @@ export class PlaybackResource {
       }
     }
     return this.t
-      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/playback/play`, {
+      .request<any>('POST', this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/playback/play`), {
         ...cmd(options),
         body,
       })
@@ -443,18 +449,22 @@ export class PlaybackResource {
     mediaFormat: PushMediaFormat,
     options?: CommandOptions,
   ): Promise<PushPlaybackAck> {
-    const raw = await this.t.request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/playback/play`, {
-      ...cmd(options),
-      body: {
-        type: 'push',
-        media_format: { encoding: mediaFormat.encoding, sample_rate: mediaFormat.sampleRate },
+    const raw = await this.t.request<any>(
+      'POST',
+      this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/playback/play`),
+      {
+        ...cmd(options),
+        body: {
+          type: 'push',
+          media_format: { encoding: mediaFormat.encoding, sample_rate: mediaFormat.sampleRate },
+        },
       },
-    })
+    )
     const ack = toAck(raw) as PushPlaybackAck
     if (!raw.ingest?.url) {
       throw new VoiceValidationError('Push playback was accepted without an ingest target', {
         method: 'POST',
-        path: `/v1/sessions/${uuid}/playback/play`,
+        path: this.t.appPath(`/sessions/${uuid}/playback/play`),
         status: 0,
         body: raw,
       })
@@ -538,7 +548,7 @@ export class PlaybackResource {
 
   #seek(uuid: SessionUuid, seekMs: number, options?: CommandOptions): Promise<CommandAck> {
     return this.t
-      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/playback/seek`, {
+      .request<any>('POST', this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/playback/seek`), {
         ...cmd(options),
         body: { seek_ms: seekMs },
       })
@@ -547,7 +557,11 @@ export class PlaybackResource {
 
   #control(uuid: SessionUuid, action: string, options?: CommandOptions): Promise<CommandAck> {
     return this.t
-      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/playback/${action}`, cmd(options))
+      .request<any>(
+        'POST',
+        this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/playback/${action}`),
+        cmd(options),
+      )
       .then(toAck)
   }
 }
@@ -603,7 +617,7 @@ export async function uploadPushedAudio(
     method: ingest.method,
     headers: {
       ...ingest.headers,
-      Authorization: `Bearer ${options.credentials.appUuid}:${options.credentials.apiKey}`,
+      Authorization: ingestAuthorization(ingest.url, options.credentials),
     },
     body: audio instanceof Uint8Array ? audio : toByteStream(audio),
     // Required by Node's fetch whenever the body is a stream, and absent from
@@ -625,6 +639,21 @@ export async function uploadPushedAudio(
       operationId: null,
     })
   }
+}
+
+/**
+ * The credential an ingest target expects, read off the target itself.
+ *
+ * Since 2026-12-05 a push started under `/v1/apps/{app_uuid}` returns an
+ * `ingest.url` under that path, and those routes take the key alone; the pair
+ * is refused there with `400 invalid_authorization_header`. A push started on
+ * the legacy routes returns a legacy target, which still takes the pair. Going
+ * by the URL rather than by a setting means the upload follows whichever
+ * scheme admitted the playback.
+ */
+function ingestAuthorization(url: string, credentials: PushCredentials): string {
+  const style = new URL(url).pathname.startsWith('/v1/apps/') ? 'apps' : 'legacy'
+  return authorizationFor(style, credentials.appUuid, credentials.apiKey)
 }
 
 /**
@@ -718,7 +747,7 @@ export class DtmfResource {
     if (options.regex) body.validation = { regex: options.regex }
 
     return this.t
-      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/dtmf/collect`, {
+      .request<any>('POST', this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/dtmf/collect`), {
         ...cmd(request),
         body,
       })
@@ -727,7 +756,11 @@ export class DtmfResource {
 
   cancelCollect(uuid: SessionUuid, options?: CommandOptions): Promise<CommandAck> {
     return this.t
-      .request<any>('DELETE', `/v1/sessions/${encodeURIComponent(uuid)}/dtmf/collect`, cmd(options))
+      .request<any>(
+        'DELETE',
+        this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/dtmf/collect`),
+        cmd(options),
+      )
       .then(toAck)
   }
 
@@ -752,13 +785,16 @@ export class DtmfResource {
       ),
     }
     return this.t
-      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/dtmf/send`, { ...cmd(options), body })
+      .request<any>('POST', this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/dtmf/send`), {
+        ...cmd(options),
+        body,
+      })
       .then(toAck)
   }
 
   cancelSend(uuid: SessionUuid, options?: CommandOptions): Promise<CommandAck> {
     return this.t
-      .request<any>('DELETE', `/v1/sessions/${encodeURIComponent(uuid)}/dtmf/send`, cmd(options))
+      .request<any>('DELETE', this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/dtmf/send`), cmd(options))
       .then(toAck)
   }
 }
@@ -832,16 +868,23 @@ export class RecordingResource {
         silence_duration_ms: vad.silenceDurationMs,
       }
     }
-    const raw = await this.t.request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/recordings`, {
-      ...cmd(request),
-      body,
-    })
+    const raw = await this.t.request<any>(
+      'POST',
+      this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/recordings`),
+      {
+        ...cmd(request),
+        body,
+      },
+    )
     return { ...toAck(raw), recordingUuid: raw.recording_uuid }
   }
 
   /** Every recording the session has, in progress or finished. */
   async list(uuid: SessionUuid): Promise<SessionRecording[]> {
-    const raw = await this.t.request<any>('GET', `/v1/sessions/${encodeURIComponent(uuid)}/recordings`)
+    const raw = await this.t.request<any>(
+      'GET',
+      this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/recordings`),
+    )
     return (raw.recordings ?? []).map(toSessionRecording)
   }
 
@@ -856,7 +899,7 @@ export class RecordingResource {
   async get(uuid: SessionUuid, recordingUuid: RecordingUuid): Promise<SessionRecording> {
     const raw = await this.t.request<any>(
       'GET',
-      `/v1/sessions/${encodeURIComponent(uuid)}/recordings/${encodeURIComponent(recordingUuid)}`,
+      this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/recordings/${encodeURIComponent(recordingUuid)}`),
     )
     return toSessionRecording(Array.isArray(raw.recordings) ? raw.recordings[0] : raw)
   }
@@ -890,7 +933,9 @@ export class RecordingResource {
     return this.t
       .request<any>(
         'POST',
-        `/v1/sessions/${encodeURIComponent(uuid)}/recordings/${encodeURIComponent(recordingUuid)}/${action}`,
+        this.t.appPath(
+          `/sessions/${encodeURIComponent(uuid)}/recordings/${encodeURIComponent(recordingUuid)}/${action}`,
+        ),
         cmd(options),
       )
       .then(toAck)
@@ -914,7 +959,7 @@ export class RoomsResource {
   constructor(private readonly t: Transport) {}
 
   async list(): Promise<{ rooms: RoomSummary[]; hasMore: boolean }> {
-    const raw = await this.t.request<any>('GET', '/api/v1/rooms')
+    const raw = await this.t.request<any>('GET', this.t.appPath('/rooms'))
     return {
       rooms: (raw.rooms ?? []).map((r: any) => ({
         roomId: r.room_id,
@@ -938,7 +983,7 @@ export class RoomsResource {
     roomOptions: CreateRoomOptions = {},
     options?: CommandOptions,
   ): Promise<{ roomId: RoomId; voiceActivityEvents: boolean }> {
-    const raw = await this.t.request<any>('POST', '/api/v1/rooms', {
+    const raw = await this.t.request<any>('POST', this.t.appPath('/rooms'), {
       ...cmd(options),
       body: roomOptions.voiceActivityEvents ? { voice_activity_events: true } : {},
     })
@@ -946,7 +991,7 @@ export class RoomsResource {
   }
 
   async get(roomId: RoomId): Promise<RoomStatus> {
-    const raw = await this.t.request<any>('GET', `/api/v1/rooms/${encodeURIComponent(roomId)}`)
+    const raw = await this.t.request<any>('GET', this.t.appPath(`/rooms/${encodeURIComponent(roomId)}`))
     return {
       roomId: raw.room_id,
       participantCount: raw.participant_count,
@@ -961,12 +1006,15 @@ export class RoomsResource {
 
   delete(roomId: RoomId, options?: CommandOptions): Promise<{ roomId: RoomId; status: string }> {
     return this.t
-      .request<any>('DELETE', `/api/v1/rooms/${encodeURIComponent(roomId)}`, cmd(options))
+      .request<any>('DELETE', this.t.appPath(`/rooms/${encodeURIComponent(roomId)}`), cmd(options))
       .then((raw) => ({ roomId: raw.room_id, status: raw.status }))
   }
 
   async listParticipants(roomId: RoomId): Promise<{ participants: RoomParticipant[]; hasMore: boolean }> {
-    const raw = await this.t.request<any>('GET', `/api/v1/rooms/${encodeURIComponent(roomId)}/participants`)
+    const raw = await this.t.request<any>(
+      'GET',
+      this.t.appPath(`/rooms/${encodeURIComponent(roomId)}/participants`),
+    )
     return {
       participants: (raw.participants ?? []).map((m: any) => ({ uuid: m.uuid, muted: Boolean(m.muted) })),
       hasMore: Boolean(raw.has_more),
@@ -983,7 +1031,7 @@ export class RoomsResource {
   async getParticipant(roomId: RoomId, sessionUuid: SessionUuid): Promise<RoomParticipant> {
     const raw = await this.t.request<any>(
       'GET',
-      `/api/v1/rooms/${encodeURIComponent(roomId)}/participants/${encodeURIComponent(sessionUuid)}`,
+      this.t.appPath(`/rooms/${encodeURIComponent(roomId)}/participants/${encodeURIComponent(sessionUuid)}`),
     )
     return { uuid: raw.uuid ?? sessionUuid, muted: Boolean(raw.muted) }
   }
@@ -1005,7 +1053,7 @@ export class RoomsResource {
     request?: CommandOptions,
   ): Promise<{ roomId: RoomId; status: string }> {
     return this.t
-      .request<any>('POST', `/api/v1/rooms/${encodeURIComponent(roomId)}/participants`, {
+      .request<any>('POST', this.t.appPath(`/rooms/${encodeURIComponent(roomId)}/participants`), {
         ...cmd(request),
         body: { session_uuid: sessionUuid, muted: Boolean(participantOptions.muted) },
       })
@@ -1030,7 +1078,9 @@ export class RoomsResource {
     return this.t
       .request<any>(
         'DELETE',
-        `/api/v1/rooms/${encodeURIComponent(roomId)}/participants/${encodeURIComponent(sessionUuid)}`,
+        this.t.appPath(
+          `/rooms/${encodeURIComponent(roomId)}/participants/${encodeURIComponent(sessionUuid)}`,
+        ),
         cmd(options),
       )
       .then((raw) => ({ roomId: raw.room_id, status: raw.status }))
@@ -1048,7 +1098,7 @@ export class RoomsResource {
   mute(sessionUuid: SessionUuid, options?: CommandOptions) {
     return this.t.request<any>(
       'POST',
-      `/v1/sessions/${encodeURIComponent(sessionUuid)}/room/mute`,
+      this.t.appPath(`/sessions/${encodeURIComponent(sessionUuid)}/room/mute`),
       cmd(options),
     )
   }
@@ -1056,7 +1106,7 @@ export class RoomsResource {
   unmute(sessionUuid: SessionUuid, options?: CommandOptions) {
     return this.t.request<any>(
       'POST',
-      `/v1/sessions/${encodeURIComponent(sessionUuid)}/room/unmute`,
+      this.t.appPath(`/sessions/${encodeURIComponent(sessionUuid)}/room/unmute`),
       cmd(options),
     )
   }
@@ -1085,7 +1135,7 @@ export class RoomsResource {
     direction: VolumeDirection = 'both',
     options?: CommandOptions,
   ) {
-    const path = `/v1/sessions/${sessionUuid}/room/volume`
+    const path = this.t.appPath(`/sessions/${sessionUuid}/room/volume`)
     if (!Number.isInteger(volume) || volume < 1 || volume > 9) {
       throw new VoiceValidationError(
         `Participant volume must be an integer between 1 and 9, received ${String(volume)}. ` +
@@ -1101,10 +1151,14 @@ export class RoomsResource {
         { method: 'POST', path, status: 0, body: null },
       )
     }
-    return this.t.request<any>('POST', `/v1/sessions/${encodeURIComponent(sessionUuid)}/room/volume`, {
-      ...cmd(options),
-      body: { volume, direction },
-    })
+    return this.t.request<any>(
+      'POST',
+      this.t.appPath(`/sessions/${encodeURIComponent(sessionUuid)}/room/volume`),
+      {
+        ...cmd(options),
+        body: { volume, direction },
+      },
+    )
   }
 
   /** @deprecated Renamed on 2026-09-07. Use {@link RoomsResource.setParticipantVolume}. */
@@ -1138,7 +1192,7 @@ export class RoomsResource {
           }
         : streamBody(source)
     return this.t
-      .request<any>('POST', `/api/v1/rooms/${encodeURIComponent(roomId)}/playback/play`, {
+      .request<any>('POST', this.t.appPath(`/rooms/${encodeURIComponent(roomId)}/playback/play`), {
         ...cmd(options),
         body,
       })
@@ -1171,13 +1225,13 @@ export class RoomsResource {
     if (!Number.isInteger(volume) || volume < 0 || volume > 200) {
       throw new VoiceValidationError('Room playback volume must be an integer between 0 and 200', {
         method: 'POST',
-        path: `/api/v1/rooms/${roomId}/playback/volume`,
+        path: this.t.appPath(`/rooms/${roomId}/playback/volume`),
         status: 0,
         body: null,
       })
     }
     return this.t
-      .request<any>('POST', `/api/v1/rooms/${encodeURIComponent(roomId)}/playback/volume`, {
+      .request<any>('POST', this.t.appPath(`/rooms/${encodeURIComponent(roomId)}/playback/volume`), {
         ...cmd(options),
         body: { volume },
       })
@@ -1188,7 +1242,7 @@ export class RoomsResource {
   startRecording(roomId: RoomId, options?: CommandOptions) {
     return this.t.request<any>(
       'POST',
-      `/api/v1/rooms/${encodeURIComponent(roomId)}/playback/record`,
+      this.t.appPath(`/rooms/${encodeURIComponent(roomId)}/playback/record`),
       cmd(options),
     )
   }
@@ -1196,14 +1250,14 @@ export class RoomsResource {
   stopRecording(roomId: RoomId, options?: CommandOptions) {
     return this.t.request<any>(
       'POST',
-      `/api/v1/rooms/${encodeURIComponent(roomId)}/playback/record/stop`,
+      this.t.appPath(`/rooms/${encodeURIComponent(roomId)}/playback/record/stop`),
       cmd(options),
     )
   }
 
   #roomSeek(roomId: RoomId, seekMs: number, options?: CommandOptions): Promise<CommandAck> {
     return this.t
-      .request<any>('POST', `/api/v1/rooms/${encodeURIComponent(roomId)}/playback/seek`, {
+      .request<any>('POST', this.t.appPath(`/rooms/${encodeURIComponent(roomId)}/playback/seek`), {
         ...cmd(options),
         body: { seek_ms: seekMs },
       })
@@ -1212,7 +1266,11 @@ export class RoomsResource {
 
   #roomControl(roomId: RoomId, action: string, options?: CommandOptions): Promise<CommandAck> {
     return this.t
-      .request<any>('POST', `/api/v1/rooms/${encodeURIComponent(roomId)}/playback/${action}`, cmd(options))
+      .request<any>(
+        'POST',
+        this.t.appPath(`/rooms/${encodeURIComponent(roomId)}/playback/${action}`),
+        cmd(options),
+      )
       .then(toAck)
   }
 }
@@ -1270,7 +1328,7 @@ export class RelayResource {
   async create(uuid: SessionUuid, options: RelayOptions, request?: CommandOptions): Promise<CommandAck> {
     assertCanonicalWss(options.url)
     return this.t
-      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/websocket-relay`, {
+      .request<any>('POST', this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/websocket-relay`), {
         ...cmd(request),
         body: {
           url: options.url,
@@ -1293,7 +1351,11 @@ export class RelayResource {
 
   delete(uuid: SessionUuid, options?: CommandOptions): Promise<CommandAck> {
     return this.t
-      .request<any>('DELETE', `/v1/sessions/${encodeURIComponent(uuid)}/websocket-relay`, cmd(options))
+      .request<any>(
+        'DELETE',
+        this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/websocket-relay`),
+        cmd(options),
+      )
       .then(toAck)
   }
 
@@ -1318,7 +1380,7 @@ export class RelayResource {
     return this.t
       .request<any>(
         'POST',
-        `/v1/sessions/${encodeURIComponent(uuid)}/websocket-relay/${action}`,
+        this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/websocket-relay/${action}`),
         cmd(options),
       )
       .then(toAck)
@@ -1402,7 +1464,7 @@ export class MessagesResource {
    * `VoiceQuotaExceededError` and nothing is submitted or counted.
    */
   async send(message: SendMessageOptions, options?: IdempotentCommandOptions): Promise<SmsMessage> {
-    const raw = await this.t.request<any>('POST', '/v1/messages', {
+    const raw = await this.t.request<any>('POST', this.t.appPath('/messages'), {
       ...cmd(options),
       body: {
         channel: 'sms',
@@ -1416,12 +1478,15 @@ export class MessagesResource {
 
   /** The latest known state. The right way to reconcile after a missed webhook. */
   async get(messageUuid: MessageUuid): Promise<SmsMessage> {
-    const raw = await this.t.request<any>('GET', `/v1/messages/${encodeURIComponent(messageUuid)}`)
+    const raw = await this.t.request<any>(
+      'GET',
+      this.t.appPath(`/messages/${encodeURIComponent(messageUuid)}`),
+    )
     return toSmsMessage(raw)
   }
 
   async list(): Promise<SmsMessage[]> {
-    const raw = await this.t.request<any>('GET', '/v1/messages')
+    const raw = await this.t.request<any>('GET', this.t.appPath('/messages'))
     return (raw.messages ?? []).map(toSmsMessage)
   }
 }
@@ -1544,7 +1609,7 @@ export class PaymentsResource {
       body.prompt_files = options.promptFiles
     }
     return this.t
-      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/payment/${kind}/collect`, {
+      .request<any>('POST', this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/payment/${kind}/collect`), {
         ...cmd(request),
         body,
       })
@@ -1603,7 +1668,7 @@ export class PaymentsResource {
       )
     }
     return this.t
-      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/payment/charges`, {
+      .request<any>('POST', this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/payment/charges`), {
         ...cmd(options),
         maxRetries: 0,
         body: {
@@ -1647,10 +1712,14 @@ export class PaymentsResource {
 
   #cancel(uuid: SessionUuid, kind: 'card' | 'cvv', options?: CommandOptions): Promise<CommandAck> {
     return this.t
-      .request<any>('DELETE', `/v1/sessions/${encodeURIComponent(uuid)}/payment/${kind}/collect`, {
-        ...cmd(options),
-        idempotencyKey: null,
-      })
+      .request<any>(
+        'DELETE',
+        this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/payment/${kind}/collect`),
+        {
+          ...cmd(options),
+          idempotencyKey: null,
+        },
+      )
       .then(toAck)
   }
 }
@@ -1673,7 +1742,7 @@ export class AppResource {
   constructor(private readonly t: Transport) {}
 
   async get(): Promise<AppConfiguration> {
-    const raw = await this.t.request<any>('GET', '/api/v1/app')
+    const raw = await this.t.request<any>('GET', this.t.appPath(''))
     return {
       appUuid: raw.app_uuid,
       webhookUrl: raw.webhook_url ?? null,
@@ -1705,7 +1774,7 @@ export class AppResource {
   async update(patch: { webhookUrl?: string | null }, options?: CommandOptions): Promise<void> {
     const body: Record<string, unknown> = {}
     if ('webhookUrl' in patch) body.webhook_url = patch.webhookUrl
-    await this.t.request<any>('PATCH', '/api/v1/app', { ...cmd(options), body })
+    await this.t.request<any>('PATCH', this.t.appPath(''), { ...cmd(options), body })
   }
 
   /** The webhook endpoint alone, for the common case. */

@@ -253,9 +253,10 @@ export interface PlayPush {
  * Where to send pushed audio, as the platform reports it.
  *
  * `url` is absolute and must be used as given. The request must also carry the
- * ordinary `Authorization: Bearer <app_uuid>:<api_key>` header on top of
- * `headers`: the target is scoped to the operation, not signed in place of your
- * credentials.
+ * ordinary `Authorization` header on top of `headers`: the target is scoped to
+ * the operation, not signed in place of your credentials. Under
+ * `/v1/apps/{app_uuid}` that is `Bearer <api_key>`; on a legacy target it is
+ * `Bearer <app_uuid>:<api_key>`.
  *
  * `expiresAt` bounds when the request may be **opened**, not how long it may
  * run: a stream accepted before the deadline can keep sending afterwards.

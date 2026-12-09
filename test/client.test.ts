@@ -177,7 +177,7 @@ describe('room', () => {
     )
 
     await expect(joined).resolves.toMatchObject({ event: 'room.participant.joined', sessionUuid: 'sess-1' })
-    expect(requests).toContain('POST /api/v1/rooms/room-1/participants')
+    expect(requests).toContain('POST /v1/apps/a/rooms/room-1/participants')
   })
 
   it('ignores another session joining the same room', async () => {
@@ -211,7 +211,7 @@ describe('room', () => {
     await router.dispatch(event({ event: 'room.deleted', roomId: 'room-1', reason: 'requested' }))
 
     await expect(deleted).resolves.toMatchObject({ event: 'room.deleted', roomId: 'room-1' })
-    expect(requests).toContain('DELETE /api/v1/rooms/room-1')
+    expect(requests).toContain('DELETE /v1/apps/a/rooms/room-1')
   })
 
   it('ignores the deletion of a different room', async () => {
@@ -357,14 +357,14 @@ describe('room, the rest of the surface', () => {
     )
 
     await expect(left).resolves.toMatchObject({ sessionUuid: 'sess-1' })
-    expect(requests).toContain('DELETE /api/v1/rooms/room-1/participants/sess-1')
+    expect(requests).toContain('DELETE /v1/apps/a/rooms/room-1/participants/sess-1')
   })
 
   it('starts a playback without waiting for its end', async () => {
     const { client, requests } = harness()
 
     await expect(client.room('room-1').startPlaying(['https://x/hold.wav'])).resolves.toBe('op')
-    expect(requests).toContain('POST /api/v1/rooms/room-1/playback/play')
+    expect(requests).toContain('POST /v1/apps/a/rooms/room-1/playback/play')
   })
 
   it('routes participant controls through the session, not the room', async () => {
@@ -379,10 +379,10 @@ describe('room, the rest of the surface', () => {
     // Mute and volume are session endpoints even though they are conceptually
     // room operations, which is easy to get wrong when reading the API alone.
     expect(requests).toEqual([
-      'POST /v1/sessions/sess-1/room/mute',
-      'POST /v1/sessions/sess-1/room/unmute',
-      'POST /v1/sessions/sess-1/room/volume',
-      'POST /api/v1/rooms/room-1/playback/volume',
+      'POST /v1/apps/a/sessions/sess-1/room/mute',
+      'POST /v1/apps/a/sessions/sess-1/room/unmute',
+      'POST /v1/apps/a/sessions/sess-1/room/volume',
+      'POST /v1/apps/a/rooms/room-1/playback/volume',
     ])
   })
 
@@ -393,7 +393,7 @@ describe('room, the rest of the surface', () => {
     await room.status()
     await room.participants()
 
-    expect(requests).toEqual(['GET /api/v1/rooms/room-1', 'GET /api/v1/rooms/room-1/participants'])
+    expect(requests).toEqual(['GET /v1/apps/a/rooms/room-1', 'GET /v1/apps/a/rooms/room-1/participants'])
   })
 
   it('resolves record() once the audio is confirmed to be reaching storage', async () => {
@@ -416,7 +416,7 @@ describe('room, the rest of the surface', () => {
       recordingUuid: 'rec-1',
       mediaUrl: 'https://x/rec-1.wav',
     })
-    expect(requests).toContain('POST /api/v1/rooms/room-1/playback/record')
+    expect(requests).toContain('POST /v1/apps/a/rooms/room-1/playback/record')
   })
 
   it('names the missing wiring when there is no router', () => {
