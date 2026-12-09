@@ -711,14 +711,23 @@ export interface PushPlaybackAck extends CommandAck {
   ingest: IngestTarget
 }
 
-// ---------------------------------------------------------------------- SMS
+// ------------------------------------------------------------- SMS and fax
 
-export type MessageSendingStatus = 'queued' | 'sent' | (string & {})
+/** `fax` since 2026-11-18, off until support enables it for the application. */
+export type MessageChannel = 'sms' | 'fax' | (string & {})
+
+/** `inbound` is a received fax, since 2026-11-20. */
+export type MessageDirection = 'outbound' | 'inbound' | (string & {})
+
+/** `sending` is fax only and `sent` SMS only. */
+export type MessageSendingStatus = 'queued' | 'sending' | 'sent' | (string & {})
 
 /** `unknown` is terminal but is not a failure: monitoring ended undecided. */
 export type MessageDeliveryStatus = 'pending' | 'delivered' | 'failed' | 'unknown' | (string & {})
 
-export interface SendMessageOptions {
+/** An SMS. The original and default kind of message. */
+export interface SendSmsOptions {
+  channel?: 'sms'
   /**
    * One of the app's `smsIdentities`. Either an E.164 number or an
    * alphanumeric sender id of up to 11 characters. Anything else is refused,
@@ -736,18 +745,83 @@ export interface SendMessageOptions {
   text: string
 }
 
+/**
+ * A fax of a PDF uploaded with `client.files.upload()`, since 2026-11-18.
+ *
+ * Fax is off until support enables it, and the key needs the `fax`
+ * permission. Each fax uses one unit of the monthly message allowance,
+ * whatever its page count.
+ */
+export interface SendFaxOptions {
+  channel: 'fax'
+  /** One of the app's `faxNumbers`. */
+  from: E164
+  /** An Israeli number. */
+  to: E164
+  /** From an upload that has not passed its `expiresAt`. */
+  fileUuid: FileUuid
+}
+
+export type SendMessageOptions = SendSmsOptions | SendFaxOptions
+
+/** `file_` followed by a UUID. Store it whole; do not build or parse it. */
+export type FileUuid = string
+
+/** A stored upload, kept only until `expiresAt`. */
+export interface UploadedFile {
+  fileUuid: FileUuid
+  mediaType: 'application/pdf' | (string & {})
+  sizeBytes: number
+  /** Read it from each upload: the platform promises no fixed retention. */
+  expiresAt: Timestamp
+}
+
+/**
+ * The PDF a fax message carries.
+ *
+ * `mediaUrl` downloads it without an API key until `expiresAt`, at most an
+ * hour after the read that produced it. Each read of the message mints a fresh
+ * URL, and once the document itself is gone only `fileUuid` remains.
+ */
+export interface MessageDocument {
+  fileUuid: FileUuid
+  mediaUrl?: string
+  expiresAt?: Timestamp
+}
+
+/**
+ * One SMS or fax, sent or received.
+ *
+ * The name predates fax; {@link Message} is the same type.
+ */
 export interface SmsMessage {
   messageUuid: MessageUuid
-  channel: 'sms' | (string & {})
-  direction: 'outbound' | (string & {})
+  channel: MessageChannel
+  direction: MessageDirection
+  /** On a received fax, absent when the sender is unknown. */
   from?: string
   to?: E164
+  /** The text of an SMS. */
   text?: string
+  /** The document of a fax. */
+  document?: MessageDocument
+  /** Pages in a fax. */
+  pages?: number
+  /**
+   * Pages the recipient received, counted from the first. A fax that did not
+   * complete may have delivered some, so check this before sending it again.
+   */
+  pagesDelivered?: number
+  /** Absent on a received fax, which has neither status. */
   sendingStatus: MessageSendingStatus
+  /** Absent on a received fax, which has neither status. */
   deliveryStatus: MessageDeliveryStatus
   createdAt: Timestamp
   updatedAt?: Timestamp
 }
+
+/** An SMS or a fax. */
+export type Message = SmsMessage
 
 // ----------------------------------------------------------------- payments
 

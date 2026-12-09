@@ -591,3 +591,135 @@ describe('the paginated message list (2026-11-28)', () => {
     expect(asked).toEqual(['?page_size=200', '?page_size=200&page_token=t1', '?page_size=200&page_token=t2'])
   })
 })
+
+describe('fax (2026-11-18 to 2026-11-20)', () => {
+  it('uploads a PDF as multipart with no JSON content type and no idempotency key', async () => {
+    let seen: { headers: Record<string, string>; body: unknown; url: string } | undefined
+    const fakeFetch: typeof fetch = async (input, init) => {
+      seen = { url: String(input), headers: init?.headers as Record<string, string>, body: init?.body }
+      return new Response(
+        JSON.stringify({
+          file_uuid: 'file_1',
+          media_type: 'application/pdf',
+          size_bytes: 4,
+          expires_at: 'later',
+        }),
+        { status: 201 },
+      )
+    }
+    const client = new VoiceClient({
+      appUuid: 'app_test',
+      apiKey: 'k',
+      baseUrl: 'https://gw.test',
+      fetch: fakeFetch,
+    })
+    const file = await client.files.upload(new Uint8Array([37, 80, 68, 70]), { filename: 'menu.pdf' })
+
+    expect(seen!.url).toBe('https://gw.test/v1/apps/app_test/files')
+    expect(seen!.headers['Content-Type']).toBeUndefined()
+    expect(seen!.headers['Idempotency-Key']).toBeUndefined()
+    const part = (seen!.body as FormData).get('file') as File
+    expect(part.name).toBe('menu.pdf')
+    expect(part.type).toBe('application/pdf')
+    expect(file).toEqual({
+      fileUuid: 'file_1',
+      mediaType: 'application/pdf',
+      sizeBytes: 4,
+      expiresAt: 'later',
+    })
+  })
+
+  it('sends a fax as a document message', async () => {
+    const { client, calls } = capturing({
+      message_uuid: 'msg_1',
+      channel: 'fax',
+      direction: 'outbound',
+      sending_status: 'queued',
+      delivery_status: 'pending',
+      pages: 3,
+      created_at: 't',
+    })
+    const sent = await client.messages.sendFax({
+      from: '+97231234567',
+      to: '+97237654321',
+      fileUuid: 'file_1',
+    })
+
+    expect(calls[0]).toMatchObject({ method: 'POST', path: `${APP}/messages` })
+    expect(calls[0]!.body).toEqual({
+      channel: 'fax',
+      from: '+97231234567',
+      to: '+97237654321',
+      content: { type: 'document', file_uuid: 'file_1' },
+    })
+    expect(sent).toMatchObject({ channel: 'fax', pages: 3, sendingStatus: 'queued', to: '+97237654321' })
+  })
+
+  it('still sends a plain SMS when no channel is named', async () => {
+    const { client, calls } = capturing({ message_uuid: 'msg_2', channel: 'sms', sending_status: 'queued' })
+    await client.messages.send({ from: 'Example', to: '+972500000000', text: 'hi' })
+    expect(calls[0]!.body).toEqual({
+      channel: 'sms',
+      from: 'Example',
+      to: '+972500000000',
+      content: { type: 'text', text: 'hi' },
+    })
+  })
+
+  it('reads a received fax with its document', async () => {
+    const { client } = capturing({
+      message_uuid: 'msg_3',
+      channel: 'fax',
+      direction: 'inbound',
+      to: '+97237654321',
+      content: {
+        type: 'document',
+        file_uuid: 'file_9',
+        media_url: 'https://files.test/x',
+        expires_at: 'soon',
+      },
+      created_at: 't',
+    })
+    const message = await client.messages.get('msg_3')
+    expect(message.document).toEqual({
+      fileUuid: 'file_9',
+      mediaUrl: 'https://files.test/x',
+      expiresAt: 'soon',
+    })
+    expect(message.text).toBeUndefined()
+    expect(message.from).toBeUndefined()
+  })
+
+  it('types the fax events', () => {
+    const progress = normaliseEvent(
+      {
+        aud: 'app_test',
+        event: 'message.progress',
+        message_uuid: 'msg_1',
+        channel: 'fax',
+        direction: 'outbound',
+        pages: 25,
+        pages_delivered: 10,
+        timestamp: 't',
+      },
+      null,
+    )
+    expect(progress).toMatchObject({ event: 'message.progress', pages: 25, pagesDelivered: 10 })
+
+    const received = normaliseEvent(
+      {
+        aud: 'app_test',
+        event: 'message.received',
+        message_uuid: 'msg_3',
+        channel: 'fax',
+        direction: 'inbound',
+        to: '+97237654321',
+        content: { type: 'document', file_uuid: 'file_9' },
+        timestamp: 't',
+      },
+      null,
+    )
+    expect(received.event).toBe('message.received')
+    expect('raw' in received).toBe(false)
+  })
+})

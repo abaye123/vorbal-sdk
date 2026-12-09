@@ -1209,8 +1209,9 @@ describe('the event catalogue', () => {
      */
     // 42 as of 2026-11-05: `session.answered` and `websocket.connected` left
     // for `session.established`, with `session.reconnecting` and
-    // `session.reconnected` beside it.
-    expect(PLATFORM_EVENT_NAMES).toHaveLength(42)
+    // `session.reconnected` beside it. 45 with fax: `message.sending`,
+    // `message.progress` and `message.received`.
+    expect(PLATFORM_EVENT_NAMES).toHaveLength(45)
     expect(PLATFORM_EVENT_NAMES).toContain('session.established')
     expect(PLATFORM_EVENT_NAMES as readonly string[]).not.toContain('session.answered')
     expect(PLATFORM_EVENT_NAMES).toContain('playback.file.ended')

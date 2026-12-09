@@ -5,6 +5,7 @@ import {
   AppResource,
   DtmfResource,
   MessagesResource,
+  FilesResource,
   PaymentsResource,
   PlaybackResource,
   RecordingResource,
@@ -48,6 +49,7 @@ export class VoiceClient {
   readonly rooms: RoomsResource
   readonly relay: RelayResource
   readonly messages: MessagesResource
+  readonly files: FilesResource
   readonly payments: PaymentsResource
   /**
    * The application's own configuration: webhook URL, blocked events, the
@@ -71,6 +73,7 @@ export class VoiceClient {
     this.rooms = new RoomsResource(this.transport)
     this.relay = new RelayResource(this.transport)
     this.messages = new MessagesResource(this.transport)
+    this.files = new FilesResource(this.transport)
     this.payments = new PaymentsResource(this.transport)
     this.app = new AppResource(this.transport)
     this.webhookConfig = this.app

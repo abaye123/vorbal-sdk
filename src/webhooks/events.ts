@@ -865,8 +865,8 @@ export interface PaymentChargeCompletedEvent extends EventBase {
 
 interface MessageEventBase extends EventBase {
   messageUuid: MessageUuid
-  channel: 'sms' | (string & {})
-  direction: 'outbound' | (string & {})
+  channel: 'sms' | 'fax' | (string & {})
+  direction: 'outbound' | 'inbound' | (string & {})
 }
 
 /**
@@ -904,6 +904,49 @@ export interface MessageSentEvent extends MessageEventBase {
 export interface MessageDeliveryStatusEvent extends MessageEventBase {
   event: 'message.delivery_status'
   deliveryStatus: MessageDeliveryStatus
+  /** Pages in the document. Fax only. */
+  pages?: number
+  /**
+   * Pages the recipient received, from the first. Fax only. A fax that did not
+   * complete may have delivered some, so check before sending it again.
+   */
+  pagesDelivered?: number
+}
+
+/** An outbound fax left the queue and its first page started. Since 2026-11-18. */
+export interface MessageSendingEvent extends MessageEventBase {
+  event: 'message.sending'
+  channel: 'fax'
+  pages: number
+  pagesDelivered: number
+}
+
+/**
+ * More pages of an outbound fax reached the recipient, before the final
+ * `message.delivery_status`. A long fax goes out in parts of up to ten pages.
+ */
+export interface MessageProgressEvent extends MessageEventBase {
+  event: 'message.progress'
+  channel: 'fax'
+  pages: number
+  pagesDelivered: number
+}
+
+/**
+ * A fax arrived on one of the app's `inboundFaxNumbers`. Since 2026-11-20.
+ *
+ * The `mediaUrl` expires like any other, within an hour: if this arrives
+ * late, after delivery retries, read the message again for a fresh URL.
+ */
+export interface MessageReceivedEvent extends MessageEventBase {
+  event: 'message.received'
+  channel: 'fax'
+  direction: 'inbound'
+  /** Absent when the sender is unknown. */
+  from?: E164
+  /** The app's fax number that received it. */
+  to: E164
+  content: { type: 'document'; fileUuid: string; mediaUrl?: string; expiresAt?: Timestamp }
 }
 
 // ------------------------------------------------------------------- unknown
@@ -965,6 +1008,9 @@ export type VoiceEvent =
   | MessageQueuedEvent
   | MessageSentEvent
   | MessageDeliveryStatusEvent
+  | MessageSendingEvent
+  | MessageProgressEvent
+  | MessageReceivedEvent
   | WebsocketConnectedEvent
   | WebsocketDisconnectedEvent
   | WebsocketFailedEvent
@@ -1044,6 +1090,9 @@ export const PLATFORM_EVENT_NAMES = [
   'room.playback.failed',
   'message.sent',
   'message.delivery_status',
+  'message.sending',
+  'message.progress',
+  'message.received',
   'websocket.disconnected',
   'websocket.failed',
   'websocket.audio_playback_completed',

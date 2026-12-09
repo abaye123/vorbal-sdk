@@ -71,6 +71,11 @@ export interface RequestRecord {
 export interface RequestOptions {
   /** JSON body. Omit entirely for commands that take none. */
   body?: unknown
+  /**
+   * A `multipart/form-data` body instead of JSON, for uploads. fetch sets the
+   * content type with its boundary, so none is set here.
+   */
+  form?: FormData
   query?: Record<string, string | number | boolean | undefined | null>
   /**
    * Correlation id, sent as the `Operation-UUID` header.
@@ -194,14 +199,14 @@ export class Transport {
 
     // Serialised once. Retries must send byte-identical content or the
     // idempotency key is rejected.
-    const rawBody = options.body === undefined ? undefined : JSON.stringify(options.body)
+    const rawBody = options.form ?? (options.body === undefined ? undefined : JSON.stringify(options.body))
 
     const headers: Record<string, string> = {
       ...this.#extraHeaders,
       Authorization: this.#auth,
       Accept: 'application/json',
     }
-    if (rawBody !== undefined) headers['Content-Type'] = 'application/json'
+    if (typeof rawBody === 'string') headers['Content-Type'] = 'application/json'
     if (operationId) headers['Operation-UUID'] = operationId
     if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
 

@@ -22,6 +22,7 @@ export {
   RoomsResource,
   RelayResource,
   MessagesResource,
+  FilesResource,
   PaymentsResource,
   AppResource,
   // The pre-2026-08-27 name for AppResource, kept so an application holding it
@@ -34,6 +35,7 @@ export { COLLECT_DEFAULTS, DEFAULT_KEY_DURATION_MS, RECORDING_DEFAULTS } from '.
 export type {
   AddParticipantOptions,
   CommandOptions,
+  FileBody,
   IdempotentCommandOptions,
   ListSessionsResult,
   MessagePage,
@@ -106,6 +108,9 @@ export type {
   DigitsCollectedEvent,
   DtmfReceivedEvent,
   MessageDeliveryStatusEvent,
+  MessageProgressEvent,
+  MessageReceivedEvent,
+  MessageSendingEvent,
   MessageQueuedEvent,
   MessageSentEvent,
   PaymentCardCollectedEvent,

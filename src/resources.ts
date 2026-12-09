@@ -36,7 +36,10 @@ import type {
   RoomStatus,
   RoomSummary,
   RoomVoiceActivityConfig,
+  MessageDocument,
+  SendFaxOptions,
   SendMessageOptions,
+  UploadedFile,
   SessionDetails,
   SessionRecording,
   SessionSummary,
@@ -1655,16 +1658,35 @@ export class MessagesResource {
    * `VoiceQuotaExceededError` and nothing is submitted or counted.
    */
   async send(message: SendMessageOptions, options?: IdempotentCommandOptions): Promise<SmsMessage> {
-    const raw = await this.t.request<any>('POST', this.t.appPath('/messages'), {
-      ...cmd(options),
-      body: {
-        channel: 'sms',
-        from: message.from,
-        to: message.to,
-        content: { type: 'text', text: message.text },
-      },
-    })
-    return toSmsMessage(raw)
+    const body =
+      message.channel === 'fax'
+        ? {
+            channel: 'fax',
+            from: message.from,
+            to: message.to,
+            content: { type: 'document', file_uuid: message.fileUuid },
+          }
+        : {
+            channel: 'sms',
+            from: message.from,
+            to: message.to,
+            content: { type: 'text', text: message.text },
+          }
+    const raw = await this.t.request<any>('POST', this.t.appPath('/messages'), { ...cmd(options), body })
+    // The 202 carries no from, to or content: fill them from the request.
+    return { from: message.from, to: message.to, ...stripUndefined(toSmsMessage(raw)) }
+  }
+
+  /**
+   * Send a PDF as a fax: a shorthand for `send({ channel: 'fax', ... })`.
+   *
+   * Faxes to one number go out one at a time, so a fax can stay `queued`
+   * behind others. `message.sending` fires when its first page starts,
+   * `message.progress` as more pages arrive, and `message.delivery_status`
+   * last; a fax never has `message.sent`.
+   */
+  sendFax(fax: Omit<SendFaxOptions, 'channel'>, options?: IdempotentCommandOptions): Promise<SmsMessage> {
+    return this.send({ channel: 'fax', ...fax }, options)
   }
 
   /** The latest known state. The right way to reconcile after a missed webhook. */
@@ -1735,17 +1757,70 @@ export function smsQuotaUnits(text: string): number {
 }
 
 function toSmsMessage(raw: any): SmsMessage {
+  const content = raw.content
   return {
     messageUuid: raw.message_uuid,
     channel: raw.channel,
     direction: raw.direction,
     from: raw.from,
     to: raw.to,
-    text: raw.content?.text,
+    text: content?.type === 'document' ? undefined : content?.text,
+    document: content?.type === 'document' ? toMessageDocument(content) : undefined,
+    pages: raw.pages,
+    pagesDelivered: raw.pages_delivered,
     sendingStatus: raw.sending_status,
     deliveryStatus: raw.delivery_status,
     createdAt: raw.created_at,
     updatedAt: raw.updated_at,
+  }
+}
+
+function toMessageDocument(raw: any): MessageDocument {
+  return {
+    fileUuid: raw.file_uuid,
+    ...(raw.media_url !== undefined ? { mediaUrl: raw.media_url } : {}),
+    ...(raw.expires_at !== undefined ? { expiresAt: raw.expires_at } : {}),
+  }
+}
+
+function stripUndefined<T extends object>(value: T): T {
+  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T
+}
+
+/** What {@link FilesResource.upload} accepts: the PDF bytes. */
+export type FileBody = Blob | ArrayBuffer | Uint8Array
+
+/**
+ * Short-lived PDF uploads, to send as faxes. Since 2026-11-18.
+ *
+ * Fax must be enabled for the application, and the key needs the `fax`
+ * permission.
+ */
+export class FilesResource {
+  constructor(private readonly t: Transport) {}
+
+  /**
+   * Store a PDF of at most 25 MB and return its `fileUuid`.
+   *
+   * The `201` confirms a PDF was stored, not that it can be faxed. Uploads
+   * take no idempotency key, so a retry after a lost response may store a
+   * second copy; the copy is harmless and expires on its own.
+   */
+  async upload(pdf: FileBody, options: { filename?: string } = {}): Promise<UploadedFile> {
+    const blob = pdf instanceof Blob ? pdf : new Blob([pdf as ArrayBuffer], { type: 'application/pdf' })
+    const form = new FormData()
+    form.append('file', blob, options.filename ?? 'document.pdf')
+    const raw = await this.t.request<any>('POST', this.t.appPath('/files'), {
+      form,
+      idempotencyKey: null,
+      operationId: null,
+    })
+    return {
+      fileUuid: raw.file_uuid,
+      mediaType: raw.media_type,
+      sizeBytes: raw.size_bytes,
+      expiresAt: raw.expires_at,
+    }
   }
 }
 

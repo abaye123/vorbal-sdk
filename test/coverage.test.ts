@@ -149,6 +149,7 @@ async function exerciseEveryMethod(): Promise<Set<string>> {
   await messages.send({ from: 'Example', to: '+972500000000', text: 'hi' })
   await messages.list()
   await messages.get(MESSAGE)
+  await voice.files.upload(new Uint8Array([37, 80, 68, 70]))
 
   await voice.rooms.list()
   await voice.rooms.create()
@@ -239,7 +240,6 @@ const NOT_YET_WRAPPED: Record<string, string> = {
   'GET /v1/apps/{app_uuid}/client_tokens/{client_token_id}': 'Browser calling, 2026-11-05',
   'DELETE /v1/apps/{app_uuid}/client_tokens/{client_token_id}': 'Browser calling, 2026-11-05',
   'GET /v1/apps/{app_uuid}/sessions/{uuid}/usage': 'Session usage, 2026-11-14',
-  'POST /v1/apps/{app_uuid}/files': 'Fax documents, 2026-11-18',
 }
 
 /**
