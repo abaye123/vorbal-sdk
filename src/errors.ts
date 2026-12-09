@@ -177,6 +177,9 @@ export class VoiceNotFoundError extends VoiceError {}
  * yet. It is recorded after the session ends, usually within about a minute,
  * so this is worth retrying with backoff, and it does not mean zero usage.
  * Since 2026-11-14.
+ *
+ * Verified live on 2026-12-09: a session id that never existed answers the
+ * same, not `not_found`. Cap the retries, or a mistyped id is retried forever.
  */
 export class VoiceUsageNotAvailableError extends VoiceNotFoundError {
   override get retryable(): boolean {

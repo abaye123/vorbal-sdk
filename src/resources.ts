@@ -153,7 +153,8 @@ export class SessionsResource {
    *
    * Recorded after the session ends, usually within a minute; until then this
    * throws {@link VoiceUsageNotAvailableError}, which is retryable. Retry with
-   * backoff rather than reading its absence as zero.
+   * backoff rather than reading its absence as zero, but cap the attempts: an
+   * id that never existed answers the same, verified live on 2026-12-09.
    */
   async usage(uuid: SessionUuid): Promise<SessionUsage> {
     const raw = await this.t.request<any>(
@@ -947,6 +948,9 @@ export class RecordingResource {
     if (options.channels === 'stereo') {
       throw new TypeError("start(): channels 'stereo' was renamed 'dual' on 2026-11-05 and is refused")
     }
+    // Documented as refused with 400. Checked here because the gateway checks
+    // it only after finding the session (seen live on 2026-12-09), so a test
+    // against a missing session cannot show the refusal.
     if (options.channels === 'dual' && options.direction && options.direction !== 'both') {
       throw new TypeError(`start(): channels 'dual' needs direction 'both', not '${options.direction}'`)
     }

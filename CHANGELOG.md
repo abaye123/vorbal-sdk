@@ -13,25 +13,34 @@ patch here.
 ## [0.5.0] - 2026-12-09
 
 Follows the platform from 2026-11-04 to 2026-12-08, and adds the Management API.
-**Only routing and authentication were verified live** on 2026-12-09, with a
-key the gateway no longer accepts. The gateway answers a path it does not know
-with `404` even then, and checks the `Authorization` format before the key, so
-that much could be confirmed:
+Checked against the live API on 2026-12-09 with read-only requests and
+requests aimed at sessions that do not exist; no call was placed and nothing
+was changed.
 
 - *Verified:* every one of the 62 Voice API and 58 Management API operations
-  the library calls exists on `api.vorbal.io` (no `404` and no `405`).
-- *Verified:* under `/v1/apps/{app_uuid}` the gateway expects `Bearer <api_key>`
+  the library calls exists on `api.vorbal.io`, and the old `POST` of
+  participant audience and volume answers `405`.
+- *Verified:* under `/v1/apps/{app_uuid}` the gateway takes `Bearer <api_key>`
   and refuses the pair with `400 invalid_authorization_header`; the old paths
-  still expect `Bearer <app_uuid>:<api_key>`. Both styles of this client send
-  what their paths expect.
-- *Verified:* the old `POST` of participant audience and volume answers `405`;
-  `PUT` and `PATCH` are routed.
-- *Verified:* Management API errors carry `support_id`.
-
-Request bodies, responses and events are **not** verified: every claim about
-them comes from the platform changelog and the split OpenAPI documents of
-2026-12-09. `pathStyle: 'legacy'` is the escape hatch if the new paths
-misbehave.
+  still take the pair. `app.get()` and `sessions.list()` work in both
+  `pathStyle`s, on `api.vorbal.io` and on the old `api.vorbal.dev`.
+- *Verified:* the app document carries `fax_numbers` and `inbound_fax_numbers`
+  and no `max_concurrent_dial_setups`; an empty Merge Patch answers `204`.
+- *Verified:* dialling refuses `trunk_id` with `422`, `from` beside
+  `forwarded_session_uuid` with `400`, and `from` with an identity with `400`.
+- *Verified:* recording refuses `stereo`, participant volume refuses `0`, an
+  empty `only` audience is refused, a stream accepts `format: "mp3"`, and the
+  message list refuses `page_size` over 200 and omits `next_page_token` on its
+  last page.
+- *Verified:* `sessions.usage()` raises `VoiceUsageNotAvailableError`, which
+  also answers for a session that never existed: cap its retries.
+- *Not verifiable without a live call:* the gateway checks `dual` with a single
+  direction, and most digit-collection regex rules, only after finding the
+  session. The local guards follow the documentation. The regex length limit
+  is checked first and was confirmed.
+- *Not verified:* responses of live commands and the events they produce. The
+  Management API reads that the key may perform (`apps`, `tickets`) parse;
+  the rest answered `403` for this key's permissions.
 
 ### Changed
 
