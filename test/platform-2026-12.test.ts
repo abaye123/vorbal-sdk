@@ -430,3 +430,31 @@ describe('playback (2026-11-11 to 2026-11-24)', () => {
     await expect(played).rejects.toThrow('Command failed: media_unavailable (source_unavailable)')
   })
 })
+
+describe('digit collection patterns (2026-12-06)', () => {
+  it('still sends ordinary digit patterns untouched', async () => {
+    const { client, calls } = capturing()
+    for (const regex of ['^[0-9]{4,6}$', '^\\d{4}$', '^#?[0-9]*$', '[$]\\{']) {
+      await client.dtmf.collect('sess-1', { regex })
+    }
+    expect(calls.map((c) => c.body.validation.regex)).toEqual([
+      '^[0-9]{4,6}$',
+      '^\\d{4}$',
+      '^#?[0-9]*$',
+      '[$]\\{',
+    ])
+  })
+
+  it('refuses the patterns the platform now refuses, naming the rule', async () => {
+    const { client } = capturing()
+    const collect = (regex: string) => client.dtmf.collect('sess-1', { regex })
+
+    await expect(collect('^1${2}')).rejects.toThrow(/followed by '\{'/)
+    await expect(collect("^1$\\'{2}")).rejects.toThrow(/followed by '\{'/)
+    await expect(collect('\\Q1\\E')).rejects.toThrow(/\\Q/)
+    await expect(collect('^1\n$')).rejects.toThrow(/control character/)
+    // Counted in characters: 256 Hebrew letters are 512 bytes and still allowed.
+    await expect(collect('א'.repeat(256))).resolves.toBeDefined()
+    await expect(collect('1'.repeat(257))).rejects.toThrow(/256 characters/)
+  })
+})

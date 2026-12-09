@@ -318,7 +318,16 @@ export interface CollectOptions {
   firstDigitTimeoutMs?: number
   betweenDigitsTimeoutMs?: number
   terminators?: DtmfTerminator[]
-  /** RE2 syntax, no whitespace, at most 256 characters. A mismatch yields `invalid`. */
+  /**
+   * RE2 syntax, no whitespace, at most 256 characters. A mismatch yields
+   * `invalid`, and since 2026-11-24 `digits.collected` then carries the input
+   * that failed rather than an empty string.
+   *
+   * Since 2026-12-06 the platform also refuses a control character, a `$`
+   * followed by `{` (also with only `\` or `'` between them) and a `\Q`/`\E`
+   * quote, and counts the 256 in characters rather than bytes. Ordinary digit
+   * patterns are unaffected; to match a literal `${`, write `[$]\{`.
+   */
   regex?: string
 }
 

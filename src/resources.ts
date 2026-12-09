@@ -705,6 +705,28 @@ export const COLLECT_DEFAULTS = {
   terminators: DtmfTerminator[]
 }
 
+/**
+ * Refuses a validation pattern the platform refuses, naming the rule.
+ *
+ * Each of these answers `400` since 2026-12-06 with a message that names the
+ * field but not what in it is wrong, and a pattern is usually a constant, so a
+ * clear error at the first call is worth the duplication. The 256 limit counts
+ * characters, as the platform now does, not UTF-8 bytes.
+ */
+function assertCollectRegex(regex: string): void {
+  const length = [...regex].length
+  if (length > 256) throw new TypeError(`collect(): regex must be at most 256 characters, got ${length}`)
+  // oxlint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(regex))
+    throw new TypeError('collect(): regex must not contain a control character')
+  if (/\$[\\']*\{/.test(regex)) {
+    throw new TypeError(
+      "collect(): regex must not contain '$' followed by '{'; write [$]\\{ to match it literally",
+    )
+  }
+  if (/\\[QE]/.test(regex)) throw new TypeError('collect(): regex must not use a \\Q...\\E quote')
+}
+
 /** The platform's own default press length, sent explicitly. */
 export const DEFAULT_KEY_DURATION_MS = 250
 
@@ -749,7 +771,10 @@ export class DtmfResource {
     // An explicit empty array disables terminators, so `?? []` would be wrong:
     // only an absent value may be replaced, never one the caller chose.
     body.terminators = options.terminators ?? COLLECT_DEFAULTS.terminators
-    if (options.regex) body.validation = { regex: options.regex }
+    if (options.regex) {
+      assertCollectRegex(options.regex)
+      body.validation = { regex: options.regex }
+    }
 
     return this.t
       .request<any>('POST', this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/dtmf/collect`), {
@@ -759,6 +784,11 @@ export class DtmfResource {
       .then(toAck)
   }
 
+  /**
+   * Since 2026-11-04 this ends the collection at once, without waiting out its
+   * timers: `digits.collected` with `status: 'cancelled'` follows within tens of
+   * milliseconds, and the next prompt is not held behind it.
+   */
   cancelCollect(uuid: SessionUuid, options?: CommandOptions): Promise<CommandAck> {
     return this.t
       .request<any>(

@@ -200,6 +200,7 @@ export interface DigitsCollectedEvent extends EventBase {
   event: 'digits.collected'
   sessionUuid: SessionUuid
   operationUuid: OperationId
+  /** With `status: 'invalid'` this is the input that failed validation, since 2026-11-24; it was always empty before. */
   digits: string
   terminator: string
   status: CollectStatus
