@@ -270,10 +270,10 @@ playback. That is now the only route, because the seven sidecar relay endpoints
 answer `404 No route matches this path` - see [Pitfalls](../pitfalls.md).
 Standalone WebSocket sessions are unaffected.
 
-One thing the API will not tell you: a session's `state` reaching `answered`
-does **not** mean the platform reached your server. A session pointed at a host
-with no WebSocket server at all reports the same `answered`. Only
-`websocket.connected` and `websocket.failed` distinguish them.
+Since 2026-11-05 a WebSocket session's `state` reaching `established` does mean
+the platform reached your server: it gets there only once your server accepts
+the connection, and a session that never connects ends, with `websocket.failed`
+saying why. Before that date, `answered` proved nothing of the kind.
 
 ---
 

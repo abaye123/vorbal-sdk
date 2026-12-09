@@ -45,7 +45,7 @@ const { sessionUuid } = await voice.sessions.dial({
 ```ts
 const wait = events.waitFor({
   sessionUuid,
-  resolveOn: ['session.answered'],
+  resolveOn: ['session.established'],
   rejectOn: ['session.ended'],
   timeoutMs: (30 + 15) * 1000,     // זמן הצלצול ועוד מרווח להקמה
 })

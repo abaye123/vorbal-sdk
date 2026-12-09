@@ -366,7 +366,9 @@ Two more things that surfaced with it. `state: "answered"` on a WebSocket sessio
 does **not** mean the platform connected to your server: a session pointed at
 `wss://example.com/ws`, where no WebSocket server exists, reports the same
 `answered` as one pointed at a working echo server. Only the
-`websocket.connected` and `websocket.failed` webhooks can tell you. And
+`websocket.connected` and `websocket.failed` webhooks could tell you. (Since
+2026-11-05 this is fixed: a WebSocket session reaches `established`, and emits
+`session.established`, only once your server accepts the connection.) And
 `DELETE /v1/sessions/{uuid}` returned `202 in_progress` for five sessions that
 were all still listed as `answered` sixty seconds later - the 202 is admission,
 not completion, so do not treat a resolved delete as a closed session.
@@ -525,8 +527,9 @@ These events have now been renamed twice, in a full circle:
 | 2026-08-19 | renamed to `websocket_relay.*` |
 | 2026-08-24 | renamed back to `websocket.*` |
 
-The current set is `websocket.connected`, `websocket.disconnected`,
-`websocket.failed` and `websocket.audio_playback_completed`. The failure reason
+The current set is `websocket.disconnected`, `websocket.failed` and
+`websocket.audio_playback_completed`; `websocket.connected` gave way to
+`session.established` on 2026-11-05. The failure reason
 `relay_precondition_failed` became `connection_precondition_failed` on
 2026-08-30, in the same spirit: the word "relay" is being scrubbed now that the
 sidecar relay is gone.
@@ -542,8 +545,9 @@ change again.
 
 Since 2026-11-03 an unexpected loss of an established connection no longer ends
 the Session. It enters `reconnecting` for up to 30 seconds, keeps its identifier
-and Room membership, and returns to `connected`. Audio lost in between is not
-replayed, and a successful reconnect emits no second `websocket.connected`.
+and Room membership, and returns to `established`, with `session.reconnecting` and
+`session.reconnected` on the way since 2026-11-05. Audio lost in between is not
+replayed, and a successful reconnect emits no second `session.established`.
 
 An application that replaced the Session on the first drop now has two of them.
 Wait for `session.ended` before replacing one, and let your server accept the

@@ -34,10 +34,11 @@ real-time problems live.
 > `VoiceRouteNotFoundError`, which you can tell apart from an expired session.
 > Everything else below is written against the documented contract.
 >
-> One trap while you test: a session's `state` reaching `answered` proves
-> nothing. A standalone session pointed at a host running no WebSocket server at
-> all reports the same `answered` as one pointed at a working server. Only
-> `websocket.connected` and `websocket.failed` tell you what happened.
+> Since 2026-11-05 a session reaches `established`, and emits
+> `session.established`, only once your server accepts the WebSocket
+> connection. A session that never connects ends instead, and
+> `websocket.failed` says why. (Before, a standalone session reported
+> `answered` even with no server behind the URL.)
 
 ---
 

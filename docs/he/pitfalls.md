@@ -334,7 +334,9 @@ GET /v1/sessions/U87oB-0d6100a7-...  -> 200 answered
 עוד שני דברים שצפו יחד עם זה. `state: "answered"` בסשן WebSocket **אינו** אומר
 שהפלטפורמה התחברה לשרת שלך: סשן שכוון ל-`wss://example.com/ws`, שאין מאחוריה
 שום שרת WebSocket, מדווח אותו `answered` בדיוק כמו סשן שכוון לשרת הד תקין. רק
-הוובהוקים `websocket.connected` ו-`websocket.failed` יכולים לומר לך. וכן,
+הוובהוקים `websocket.connected` ו-`websocket.failed` יכלו לומר לך. (מאז 5.11.2026
+זה תוקן: סשן WebSocket מגיע ל-`established`, ושולח `session.established`, רק אחרי
+שהשרת שלך קיבל את החיבור.) וכן,
 `DELETE /v1/sessions/{uuid}` החזיר `202 in_progress` על חמישה סשנים שכולם עדיין
 הופיעו כ-`answered` שישים שניות מאוחר יותר - ה-202 הוא קבלה ולא השלמה, אז אל
 תתייחס למחיקה שהסתיימה כאל סשן שנסגר.
@@ -482,8 +484,9 @@ idempotency חדש. ומכסה חודשית שנגמרה מחזירה **429 reso
 | 19.8.2026 | שונו ל-`websocket_relay.*` |
 | 24.8.2026 | הוחזרו ל-`websocket.*` |
 
-הקבוצה הנוכחית היא `websocket.connected`, `websocket.disconnected`,
-`websocket.failed` ו-`websocket.audio_playback_completed`. סיבת הכשל
+הקבוצה הנוכחית היא `websocket.disconnected`, `websocket.failed`
+ו-`websocket.audio_playback_completed`; `websocket.connected` פינה את מקומו
+ל-`session.established` ב-5.11.2026. סיבת הכשל
 `relay_precondition_failed` הפכה ל-`connection_precondition_failed` ב-30.8.2026,
 באותה רוח: המילה "relay" נמחקת עכשיו כשה-relay הצמוד נעלם.
 
@@ -496,8 +499,9 @@ idempotency חדש. ומכסה חודשית שנגמרה מחזירה **429 reso
 ## שיחת WebSocket יכולה לחזור
 
 מאז 3.11.2026 ניתוק לא צפוי של חיבור קיים כבר לא מסיים את השיחה. היא עוברת ל-
-`reconnecting` עד 30 שניות, שומרת על המזהה ועל החברות בחדר, וחוזרת ל-`connected`.
-אודיו שאבד בדרך לא מושמע שוב, וחיבור מחדש מוצלח לא שולח `websocket.connected` שני.
+`reconnecting` עד 30 שניות, שומרת על המזהה ועל החברות בחדר, וחוזרת ל-`established`,
+ומאז 5.11.2026 עם `session.reconnecting` ו-`session.reconnected` בדרך. אודיו שאבד
+בדרך לא מושמע שוב, וחיבור מחדש מוצלח לא שולח `session.established` שני.
 
 אפליקציה שהחליפה את השיחה בניתוק הראשון מחזיקה עכשיו שתיים. המתן ל-`session.ended`
 לפני החלפה, ודאג שהשרת שלך יקבל את החיבור החוזר וישחזר את המצב שלו. גם סינון לפי
