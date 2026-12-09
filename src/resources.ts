@@ -157,8 +157,9 @@ export class SessionsResource {
   /**
    * Answer an incoming call.
    *
-   * Success is signalled by the `session.answered` webhook; a call that is
-   * never answered surfaces as `session.ended` with `answered: false`.
+   * Success is signalled by the `session.established` webhook, which replaced
+   * `session.answered` on 2026-11-05; a call that is never answered surfaces as
+   * `session.ended` with `answered: false`.
    */
   answer(uuid: SessionUuid, options?: CommandOptions): Promise<CommandAck> {
     return this.t
@@ -218,7 +219,7 @@ export class SessionsResource {
 
   /**
    * Place an outbound call. Returns as soon as the dial is admitted; progress
-   * arrives through `session.ringing_started`, `session.answered` and
+   * arrives through `session.ringing_started`, `session.established` and
    * `session.ended`.
    *
    * Since 2026-10-21 admission says even less than it did: the platform paces
@@ -258,19 +259,21 @@ export class SessionsResource {
    * Its life is bound to that socket: a normal close ends the session. Since
    * 2026-11-03 an unexpected loss instead starts up to 30 seconds of automatic
    * reconnect attempts, so your server must accept a reconnect and restore its
-   * own state. Audio lost meanwhile is not replayed, and a successful reconnect
-   * emits no second `websocket.connected`. Wait for `session.ended` before
-   * replacing a session.
+   * own state. Audio lost meanwhile is not replayed. Since 2026-11-05 the loss
+   * is reported as `session.reconnecting` and a recovery as
+   * `session.reconnected`, never as a second `session.established`. Wait for
+   * `session.ended` before replacing a session.
    *
    * **The reported state does not tell you whether the connection succeeded.**
    * A session created against `wss://example.com/ws`, where no WebSocket server
    * exists at all, reported exactly the same `answered` as one pointed at a
    * working server; verified 2026-08-31, before `connected` took its place on
-   * 2026-11-03. Treat the state as optimistic: the only evidence
-   * of a real connection is the `websocket.connected` webhook, and the
-   * only evidence of failure is `websocket.failed`. Note also that
-   * `websocket.connected` takes the place of `session.answered` here, which is
-   * never emitted for these sessions.
+   * 2026-11-03. Treat the state as optimistic: the evidence of a real
+   * connection is the `session.established` webhook with `type: 'websocket'`,
+   * which replaced `websocket.connected` on 2026-11-05, and the evidence of
+   * failure is `websocket.failed`. A Session whose connection could not start
+   * ends right after that, with `hangup_cause: 'failed'`, since 2026-11-11.
+   * It also emits `session.created` first, with empty `caller_id` and `did`.
    */
   async connectWebsocket(
     options: StandaloneWebsocketOptions,

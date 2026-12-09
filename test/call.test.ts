@@ -79,13 +79,36 @@ function harness() {
 }
 
 describe('call.answer', () => {
-  it('resolves on session.answered for that session', async () => {
+  it('resolves on session.established for that session', async () => {
+    const { client, router } = harness()
+
+    const answered = client.call('sess-1').answer({ timeoutMs: 200 })
+    await router.dispatch(event({ event: 'session.established', sessionUuid: 'sess-1', type: 'phone_in' }))
+
+    // The platform stopped sending session.answered on 2026-11-05. Waiting for
+    // it alone is what made every answer time out on 0.4.0.
+    await expect(answered).resolves.toMatchObject({ event: 'session.established', type: 'phone_in' })
+  })
+
+  it('still resolves on a late session.answered retry, through the alias', async () => {
     const { client, router } = harness()
 
     const answered = client.call('sess-1').answer({ timeoutMs: 200 })
     await router.dispatch(event({ event: 'session.answered', sessionUuid: 'sess-1' }))
 
     await expect(answered).resolves.toMatchObject({ event: 'session.answered' })
+  })
+
+  it('wakes a listener still registered on session.answered', async () => {
+    const { router } = harness()
+    const heard: string[] = []
+    router.on('session.answered', (e) => {
+      heard.push(e.event)
+    })
+
+    await router.dispatch(event({ event: 'session.established', sessionUuid: 'sess-1', type: 'phone_in' }))
+
+    expect(heard).toEqual(['session.established'])
   })
 
   it('rejects when the caller gives up before the answer completes', async () => {
@@ -105,7 +128,7 @@ describe('call.answer', () => {
     const { client, router, sent } = harness()
 
     const answered = client.call('sess-1').answer({ timeoutMs: 200 })
-    await router.dispatch(event({ event: 'session.answered', sessionUuid: 'sess-1' }))
+    await router.dispatch(event({ event: 'session.established', sessionUuid: 'sess-1', type: 'phone_in' }))
     await answered
 
     // Since 2026-08-19 the correlation id is a header and answer takes no body.

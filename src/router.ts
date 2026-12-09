@@ -342,7 +342,7 @@ export class VoiceCommandFailedError extends Error {
  * An event matches a wait when the correlation lines up.
  *
  * Correlation id is preferred. Session is the fallback for events that carry no
- * id at all, such as `session.answered` and `session.ended`.
+ * id at all, such as `session.ended`, or only sometimes, such as `session.established`.
  */
 function matches(event: VoiceEvent, options: WaitOptions): boolean {
   if (options.operationId) {

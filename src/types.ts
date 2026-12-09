@@ -33,14 +33,28 @@ export type MessageUuid = string
 // ----------------------------------------------------------------- sessions
 
 /**
- * Phone Sessions report `answered`. WebSocket Sessions have reported `connected`
- * in its place since 2026-11-03, and `reconnecting` during the up to 30 seconds
- * of automatic recovery after an unexpected loss of the connection.
+ * Where a Session is in its life.
+ *
+ * Since 2026-11-05 every type reports one `established` state: a phone or
+ * WebRTC call once it is answered, a standalone WebSocket Session once your
+ * server first accepts the connection. It replaced `answered` and `connected`,
+ * which are no longer reported or accepted as a list filter. It does not
+ * promise that audio is flowing. WebSocket Sessions report `reconnecting` during
+ * the up to 30 seconds of automatic recovery after an unexpected loss of the
+ * connection, and return to `established` if it succeeds.
  */
 export type SessionState =
-  'new' | 'connecting' | 'connected' | 'reconnecting' | 'ringing' | 'early_media' | 'answered' | 'ended'
+  'new' | 'connecting' | 'established' | 'reconnecting' | 'ringing' | 'early_media' | 'ended'
 
-export type SessionType = 'phone_in' | 'phone_out' | 'sip' | 'webrtc' | 'websocket' | 'unknown'
+/**
+ * What a Session is.
+ *
+ * `sip` was dropped on 2026-11-11: SIP devices cannot be registered, and a call
+ * by or to a connected client identity is `webrtc`. `unknown` means the origin
+ * could not be determined, for example for a Session ended after its records
+ * were removed.
+ */
+export type SessionType = 'phone_in' | 'phone_out' | 'webrtc' | 'websocket' | 'unknown'
 
 /**
  * Every hangup cause the platform documents, as a value, so an application can

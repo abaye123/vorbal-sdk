@@ -1205,7 +1205,12 @@ describe('the event catalogue', () => {
      * them before sending digits - and an event the library does not know
      * arrives as an UnknownEvent that `waitFor` cannot be typed against.
      */
-    expect(PLATFORM_EVENT_NAMES).toHaveLength(41)
+    // 42 as of 2026-11-05: `session.answered` and `websocket.connected` left
+    // for `session.established`, with `session.reconnecting` and
+    // `session.reconnected` beside it.
+    expect(PLATFORM_EVENT_NAMES).toHaveLength(42)
+    expect(PLATFORM_EVENT_NAMES).toContain('session.established')
+    expect(PLATFORM_EVENT_NAMES as readonly string[]).not.toContain('session.answered')
     expect(PLATFORM_EVENT_NAMES).toContain('playback.file.ended')
     expect(PLATFORM_EVENT_NAMES).toContain('room.playback.file.ended')
     expect(PLATFORM_EVENT_NAMES as readonly string[]).not.toContain('message.queued')
@@ -1226,7 +1231,8 @@ describe('the event catalogue', () => {
     // and a recording announces itself with `recording.became_available`.
     expect(PLATFORM_EVENT_NAMES.some((name) => name.startsWith('websocket_relay.'))).toBe(false)
     expect(PLATFORM_EVENT_NAMES as readonly string[]).not.toContain('recording.started')
-    expect(PLATFORM_EVENT_NAMES.filter((name) => name.startsWith('websocket.'))).toHaveLength(4)
+    // Three since `websocket.connected` became `session.established` on 2026-11-05.
+    expect(PLATFORM_EVENT_NAMES.filter((name) => name.startsWith('websocket.'))).toHaveLength(3)
   })
 
   it('still parses every pre-rename spelling, because deliveries are retried', () => {
@@ -1240,10 +1246,11 @@ describe('the event catalogue', () => {
       expect(KNOWN_EVENT_NAMES as readonly string[]).toContain(old)
     }
     expect(Object.keys(DEPRECATED_EVENT_ALIASES).filter((n) => n.startsWith('room.member.'))).toHaveLength(7)
-    // Plus one retired name, `message.queued`, which left the catalogue on
-    // 2026-09-22 with no successor to alias it to.
+    // Plus two retired names with no alias: `message.queued`, which left the
+    // catalogue on 2026-09-22, and `websocket.connected`, which is not aliased
+    // to `session.established` because that would wake it for phone calls.
     expect(KNOWN_EVENT_NAMES).toHaveLength(
-      PLATFORM_EVENT_NAMES.length + Object.keys(DEPRECATED_EVENT_ALIASES).length + 1,
+      PLATFORM_EVENT_NAMES.length + Object.keys(DEPRECATED_EVENT_ALIASES).length + 2,
     )
   })
 })

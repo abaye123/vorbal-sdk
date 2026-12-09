@@ -229,15 +229,15 @@ describe('session details', () => {
   it('reads state, the documented name, and still fills the deprecated status', async () => {
     const { client } = capturing({
       session_uuid: 's-1',
-      state: 'answered',
+      state: 'established',
       type: 'phone_in',
       caller_id: '+972500000000',
       did: '+972747713905',
       created_at: '2026-10-26T10:00:00Z',
     })
     const details = await client.sessions.get('s-1')
-    expect(details.state).toBe('answered')
-    expect(details.status).toBe('answered')
+    expect(details.state).toBe('established')
+    expect(details.status).toBe('established')
   })
 
   it('falls back to status from an older deployment', async () => {

@@ -36,7 +36,7 @@ export interface VoiceClientOptions extends TransportOptions {
  *
  * const events = new EventRouter()
  * const voice  = new VoiceClient({ appUuid, apiKey, events })
- * await voice.call(uuid).answer()                   // waits for session.answered
+ * await voice.call(uuid).answer()                   // waits for session.established
  * ```
  */
 export class VoiceClient {
@@ -105,14 +105,7 @@ export class VoiceClient {
    */
   async reconcile(): Promise<SessionSummary[]> {
     const active: SessionSummary[] = []
-    for (const state of [
-      'answered',
-      'connected',
-      'reconnecting',
-      'ringing',
-      'early_media',
-      'connecting',
-    ] as const) {
+    for (const state of ['established', 'reconnecting', 'ringing', 'early_media', 'connecting'] as const) {
       const { sessions } = await this.sessions.list({ state })
       active.push(...sessions)
     }

@@ -116,10 +116,10 @@ describe('reconcile', () => {
 
     // `ended` and `new` are deliberately absent: one is over, the other is not
     // yet a call anyone can command.
-    expect(asked).toEqual(['answered', 'connected', 'reconnecting', 'ringing', 'early_media', 'connecting'])
+    // `answered` and `connected` were folded into `established` on 2026-11-05.
+    expect(asked).toEqual(['established', 'reconnecting', 'ringing', 'early_media', 'connecting'])
     expect(active.map((s) => s.sessionUuid)).toEqual([
-      'sess-answered',
-      'sess-connected',
+      'sess-established',
       'sess-reconnecting',
       'sess-ringing',
       'sess-early_media',

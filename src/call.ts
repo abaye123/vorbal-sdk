@@ -24,7 +24,7 @@ import type {
   PlaybackStoppedEvent,
   RecordingBecameAvailableEvent,
   RecordingEndedEvent,
-  SessionAnsweredEvent,
+  SessionEstablishedEvent,
   SessionEndedEvent,
 } from './webhooks/events.js'
 
@@ -135,14 +135,20 @@ export class Call {
     return this.#deps.router
   }
 
-  /** Answers, resolving once `session.answered` confirms a real SIP 200 OK. */
-  async answer(options: { timeoutMs?: number } = {}): Promise<SessionAnsweredEvent> {
+  /**
+   * Answers, resolving once `session.established` confirms a real SIP 200 OK.
+   *
+   * That event replaced `session.answered` on 2026-11-05. Until 0.5.0 this
+   * waited for the old name, which the platform stopped sending, so every
+   * answer timed out.
+   */
+  async answer(options: { timeoutMs?: number } = {}): Promise<SessionEstablishedEvent> {
     const router = this.#router('answer')
-    return router.runCommand<SessionAnsweredEvent>(
+    return router.runCommand<SessionEstablishedEvent>(
       (operationId) => this.#deps.sessions.answer(this.sessionUuid, { operationId }),
       {
         sessionUuid: this.sessionUuid,
-        resolveOn: ['session.answered'],
+        resolveOn: ['session.established'],
         rejectOn: ['session.ended'],
         timeoutMs: options.timeoutMs ?? 45_000,
       },

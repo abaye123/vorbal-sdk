@@ -92,8 +92,9 @@ function toCamelCase(key: string): string {
 /**
  * The correlation id an event reports, when it has one.
  *
- * Not every event carries it: `session.answered` and `session.ended` omit it
- * even when a command caused them, which is why waiting on those is keyed by
+ * Not every event carries it: `session.ended` omits it even when a command
+ * caused it, and `session.established` carries it only when the platform can
+ * tie the answer to one pending command, which is why waiting on those is keyed by
  * session rather than by operation.
  */
 export function operationIdOf(event: VoiceEvent): string | null {

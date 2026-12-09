@@ -68,24 +68,88 @@ export interface SessionCreatedEvent extends EventBase {
 export interface SessionRingingStartedEvent extends EventBase {
   event: 'session.ringing_started'
   sessionUuid: SessionUuid
+  /** On every Session event since 2026-11-12. */
+  type: SessionType
 }
 
 /** SIP 183 early audio. Explicitly not an answer. */
 export interface SessionEarlyMediaStartedEvent extends EventBase {
   event: 'session.early_media_started'
   sessionUuid: SessionUuid
+  /** On every Session event since 2026-11-12. */
+  type: SessionType
 }
 
-/** Fires exactly once, and only on a true SIP 200 OK answer. */
+/**
+ * The Session became `established` for the first time.
+ *
+ * For a phone or WebRTC call that is a true answer, a SIP 200 OK; for a
+ * standalone WebSocket Session it is your server accepting the first
+ * connection. `type` tells the two apart: `websocket` means the connection,
+ * anything else means the call was answered. Fires at most once, and never for
+ * a call that is not answered, which ends with `session.ended` and
+ * `answered: false` instead. A recovered WebSocket connection reports
+ * `session.reconnected`, not a second one of these.
+ *
+ * Replaced `session.answered` and `websocket.connected` on 2026-11-05. It does
+ * not mean audio is flowing or has been heard.
+ */
+export interface SessionEstablishedEvent extends EventBase {
+  event: 'session.established'
+  sessionUuid: SessionUuid
+  type: SessionType
+  /**
+   * Present only when the platform can tie the transition to one pending
+   * command. Use it to correlate, not as proof that the command alone caused it.
+   */
+  operationUuid?: OperationId
+}
+
+/**
+ * An established WebSocket Session lost its connection and is trying to
+ * recover, for up to 30 seconds. Not an ending: `session.reconnected` or
+ * `session.ended` follows. Added 2026-11-05; `type` is always `websocket`.
+ */
+export interface SessionReconnectingEvent extends EventBase {
+  event: 'session.reconnecting'
+  sessionUuid: SessionUuid
+  type: SessionType
+}
+
+/**
+ * A WebSocket Session recovered and is `established` again. Can fire once per
+ * recovery. Audio lost meanwhile is not replayed, so restore your own state.
+ * Added 2026-11-05; `type` is always `websocket`.
+ */
+export interface SessionReconnectedEvent extends EventBase {
+  event: 'session.reconnected'
+  sessionUuid: SessionUuid
+  type: SessionType
+}
+
+/**
+ * The pre-2026-11-05 name of {@link SessionEstablishedEvent} for a phone call.
+ *
+ * The platform no longer sends it. The library treats it as an alias of
+ * `session.established`, so a listener or wait registered on this name is still
+ * woken, by the new event. Note that the new event also fires for WebSocket
+ * Sessions, which this one never did: check `type` if that matters.
+ *
+ * @deprecated Use {@link SessionEstablishedEvent}.
+ */
 export interface SessionAnsweredEvent extends EventBase {
   event: 'session.answered'
   sessionUuid: SessionUuid
+  type?: SessionType
+  operationUuid?: OperationId
 }
 
 /** The single terminal event for a session, emitted whether or not it answered. */
 export interface SessionEndedEvent extends EventBase {
   event: 'session.ended'
   sessionUuid: SessionUuid
+  /** On every Session event since 2026-11-12. */
+  type: SessionType
   answered: boolean
   hangupCause: HangupCause
   hangupBy: HangupBy
@@ -105,12 +169,19 @@ export interface SessionEndedEvent extends EventBase {
 export interface SessionHeldEvent extends EventBase {
   event: 'session.held'
   sessionUuid: SessionUuid
+  /** On every Session event since 2026-11-12. */
+  type: SessionType
 }
 
-/** The counterpart to {@link SessionHeldEvent}. Also observed, not commanded. */
+/**
+ * The counterpart to {@link SessionHeldEvent}. Also observed, not commanded.
+ * Not a recovered connection: that is {@link SessionReconnectedEvent}.
+ */
 export interface SessionResumedEvent extends EventBase {
   event: 'session.resumed'
   sessionUuid: SessionUuid
+  /** On every Session event since 2026-11-12. */
+  type: SessionType
 }
 
 // ---------------------------------------------------------------------- DTMF
@@ -397,8 +468,11 @@ export interface RoomPlaybackFailedEvent extends EventBase {
  * integration written against them before that date may never have seen one
  * arrive. If you concluded they did not fire, try again.
  *
- * `websocket.connected` advances the session from `connecting` to `answered`
- * **without** emitting `session.answered`, so do not wait for that one here.
+ * `websocket.connected` itself was retired on 2026-11-05: a standalone
+ * WebSocket Session now reports its connection with `session.established`,
+ * `type: 'websocket'`. Kept so a delivery already in flight still parses.
+ *
+ * @deprecated Use {@link SessionEstablishedEvent}.
  */
 export interface WebsocketConnectedEvent extends EventBase {
   event: 'websocket.connected'
@@ -739,6 +813,9 @@ export type VoiceEvent =
   | SessionCreatedEvent
   | SessionRingingStartedEvent
   | SessionEarlyMediaStartedEvent
+  | SessionEstablishedEvent
+  | SessionReconnectingEvent
+  | SessionReconnectedEvent
   | SessionAnsweredEvent
   | SessionHeldEvent
   | SessionResumedEvent
@@ -815,7 +892,9 @@ export type EventOf<N extends VoiceEventName> = Extract<VoiceEvent, { event: N }
  */
 export const PLATFORM_EVENT_NAMES = [
   'session.created',
-  'session.answered',
+  'session.established',
+  'session.reconnecting',
+  'session.reconnected',
   'session.ended',
   'session.ringing_started',
   'session.early_media_started',
@@ -851,7 +930,6 @@ export const PLATFORM_EVENT_NAMES = [
   'room.playback.failed',
   'message.sent',
   'message.delivery_status',
-  'websocket.connected',
   'websocket.disconnected',
   'websocket.failed',
   'websocket.audio_playback_completed',
@@ -860,11 +938,15 @@ export const PLATFORM_EVENT_NAMES = [
 /**
  * Old event names that still parse, mapped to what they are called now.
  *
- * Only the WebSocket four are here, and only because the rename was announced.
+ * Only announced renames are here. `session.answered` became
+ * `session.established` on 2026-11-05; `websocket.connected` was folded into
+ * the same event at the same time but is deliberately not aliased, because a
+ * listener for it would then be woken by every answered phone call.
  * See the note on {@link RelayConnectedEvent} for why an *unannounced*
  * disappearance is treated as the opposite - kept, not migrated.
  */
 export const DEPRECATED_EVENT_ALIASES = {
+  'session.answered': 'session.established',
   'websocket_relay.connected': 'websocket.connected',
   'websocket_relay.disconnected': 'websocket.disconnected',
   'websocket_relay.failed': 'websocket.failed',
@@ -893,6 +975,7 @@ export const KNOWN_EVENT_NAMES = [
   // Retired from the catalogue rather than renamed, so it has no alias to
   // point at, but a retry already in flight should still arrive typed.
   'message.queued',
+  'websocket.connected',
   ...(Object.keys(DEPRECATED_EVENT_ALIASES) as (keyof typeof DEPRECATED_EVENT_ALIASES)[]),
 ] as const satisfies readonly VoiceEventName[]
 
