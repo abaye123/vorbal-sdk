@@ -382,7 +382,7 @@ describe('room, the rest of the surface', () => {
     expect(requests).toEqual([
       'PUT /v1/apps/a/sessions/sess-1/room/audience',
       'PUT /v1/apps/a/sessions/sess-1/room/audience',
-      'POST /v1/apps/a/sessions/sess-1/room/volume',
+      'PATCH /v1/apps/a/sessions/sess-1/room/volume',
       'POST /v1/apps/a/rooms/room-1/playback/volume',
     ])
   })

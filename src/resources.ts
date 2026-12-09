@@ -1166,6 +1166,10 @@ export class RoomsResource {
    * Since 2026-08-30 the outcome arrives as exactly one terminal webhook:
    * `room.participant.volume_changed` or
    * `room.participant.volume_change_failed`.
+   *
+   * Sent as a `PATCH` since 2026-11-05, which says what it does: one direction
+   * changes and the other is left as it was. A whisper's volume is not set
+   * here but in the audience, per recipient.
    */
   setParticipantVolume(
     sessionUuid: SessionUuid,
@@ -1178,7 +1182,7 @@ export class RoomsResource {
       throw new VoiceValidationError(
         `Participant volume must be an integer between 1 and 9, received ${String(volume)}. ` +
           'The 0-to-200 scale in the published spec belongs to room playback volume, not to this route.',
-        { method: 'POST', path, status: 0, body: null },
+        { method: 'PATCH', path, status: 0, body: null },
       )
     }
     if (direction !== 'both' && direction !== 'from_participant' && direction !== 'to_participant') {
@@ -1186,11 +1190,12 @@ export class RoomsResource {
         `Volume direction must be one of to_participant, from_participant, both, received ${String(direction)}. ` +
           "This field has been renamed twice: 'in'/'out' became 'from_member'/'to_member' on 2026-08-30, " +
           "and those became 'from_participant'/'to_participant' on 2026-09-07.",
-        { method: 'POST', path, status: 0, body: null },
+        { method: 'PATCH', path, status: 0, body: null },
       )
     }
+    // A PATCH since 2026-11-05: the POST answers `405 Method Not Allowed`.
     return this.t.request<any>(
-      'POST',
+      'PATCH',
       this.t.appPath(`/sessions/${encodeURIComponent(sessionUuid)}/room/volume`),
       {
         ...cmd(options),
