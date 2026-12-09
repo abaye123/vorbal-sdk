@@ -36,6 +36,7 @@ export type {
   CommandOptions,
   IdempotentCommandOptions,
   ListSessionsResult,
+  MessagePage,
   PushAudioBody,
   PushAudioOptions,
   PushCredentials,

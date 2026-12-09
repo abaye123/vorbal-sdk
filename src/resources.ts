@@ -1676,10 +1676,49 @@ export class MessagesResource {
     return toSmsMessage(raw)
   }
 
-  async list(): Promise<SmsMessage[]> {
-    const raw = await this.t.request<any>('GET', this.t.appPath('/messages'))
-    return (raw.messages ?? []).map(toSmsMessage)
+  /**
+   * One page of retained messages, newest first.
+   *
+   * Paginated since 2026-11-28: up to `pageSize` messages (1 to 200, default
+   * 50), with `nextPageToken` when more may remain. A page can be short or
+   * even empty with more to come, so stop only when there is no token.
+   */
+  async listPage(page: { pageSize?: number; pageToken?: string } = {}): Promise<MessagePage> {
+    const raw = await this.t.request<any>('GET', this.t.appPath('/messages'), {
+      query: { page_size: page.pageSize, page_token: page.pageToken },
+    })
+    return { messages: (raw.messages ?? []).map(toSmsMessage), nextPageToken: raw.next_page_token ?? null }
   }
+
+  /** Every retained message, newest first, fetched a page at a time as you iterate. */
+  async *iterate(page: { pageSize?: number } = {}): AsyncGenerator<SmsMessage> {
+    let pageToken: string | undefined
+    do {
+      const result = await this.listPage({ ...page, ...(pageToken ? { pageToken } : {}) })
+      yield* result.messages
+      pageToken = result.nextPageToken ?? undefined
+    } while (pageToken)
+  }
+
+  /**
+   * Every retained message, newest first.
+   *
+   * Until 2026-11-28 one request returned them all, or `413` when there were
+   * too many. The list is paginated now, so this follows every page to keep
+   * that meaning; use {@link listPage} or {@link iterate} for a large history.
+   */
+  async list(): Promise<SmsMessage[]> {
+    const all: SmsMessage[] = []
+    for await (const message of this.iterate({ pageSize: 200 })) all.push(message)
+    return all
+  }
+}
+
+/** One page of {@link MessagesResource.listPage}. */
+export interface MessagePage {
+  messages: SmsMessage[]
+  /** Pass unchanged as `pageToken` for the next page; null on the last. */
+  nextPageToken: string | null
 }
 
 /**

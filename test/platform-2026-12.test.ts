@@ -546,3 +546,48 @@ describe('app configuration (2026-11-08 to 2026-11-29)', () => {
     expect(calls).toHaveLength(0)
   })
 })
+
+describe('the paginated message list (2026-11-28)', () => {
+  function pages(...bodies: unknown[]) {
+    const asked: string[] = []
+    const fakeFetch: typeof fetch = async (input) => {
+      const url = new URL(String(input))
+      asked.push(url.search)
+      return new Response(JSON.stringify(bodies[asked.length - 1]), { status: 200 })
+    }
+    const client = new VoiceClient({
+      appUuid: 'a',
+      apiKey: 'b',
+      baseUrl: 'https://gw.test',
+      fetch: fakeFetch,
+    })
+    return { client, asked }
+  }
+  const msg = (id: string) => ({
+    message_uuid: id,
+    channel: 'sms',
+    direction: 'outbound',
+    content: { type: 'text', text: 'x' },
+  })
+
+  it('reads one page and hands back the token', async () => {
+    const { client, asked } = pages({ messages: [msg('m1')], next_page_token: 'tok' })
+    const page = await client.messages.listPage({ pageSize: 1 })
+    expect(asked).toEqual(['?page_size=1'])
+    expect(page.messages.map((m) => m.messageUuid)).toEqual(['m1'])
+    expect(page.nextPageToken).toBe('tok')
+  })
+
+  it('keeps list() meaning every message, across short and empty pages', async () => {
+    const { client, asked } = pages(
+      { messages: [msg('m1')], next_page_token: 't1' },
+      { messages: [], next_page_token: 't2' },
+      { messages: [msg('m2')] },
+    )
+    const all = await client.messages.list()
+
+    // An empty page with a token is not the end; only a missing token is.
+    expect(all.map((m) => m.messageUuid)).toEqual(['m1', 'm2'])
+    expect(asked).toEqual(['?page_size=200', '?page_size=200&page_token=t1', '?page_size=200&page_token=t2'])
+  })
+})
