@@ -458,3 +458,55 @@ describe('digit collection patterns (2026-12-06)', () => {
     await expect(collect('1'.repeat(257))).rejects.toThrow(/256 characters/)
   })
 })
+
+describe('dialling (2026-11-05 to 2026-11-30)', () => {
+  const timing = { ringTimeoutSec: 30, maxDurationSec: 60 }
+
+  it('forwards a live call with the caller ID taken from it, and no from', async () => {
+    const { client, calls } = capturing({ session_uuid: 's-2', status: 'in_progress' })
+    await client.sessions.dial({ to: '+972500000000', forwardedSessionUuid: 'sess-in', ...timing })
+    expect(calls[0]).toMatchObject({ path: `${APP}/sessions:dial` })
+    expect(calls[0]!.body).toEqual({
+      to: '+972500000000',
+      forwarded_session_uuid: 'sess-in',
+      ring_timeout_sec: 30,
+      max_duration_sec: 60,
+    })
+  })
+
+  it('translates the deprecated callerIdSessionUuid, dropping the from it was paired with', async () => {
+    const { client, calls } = capturing({ session_uuid: 's-2', status: 'in_progress' })
+    await client.sessions.dial({
+      to: '+972500000000',
+      from: '+972747713905',
+      callerIdSessionUuid: 'sess-in',
+      ...timing,
+    })
+    // The platform refuses from together with forwarded_session_uuid.
+    expect(calls[0]!.body).toEqual({
+      to: '+972500000000',
+      forwarded_session_uuid: 'sess-in',
+      ring_timeout_sec: 30,
+      max_duration_sec: 60,
+    })
+  })
+
+  it('rings a browser identity', async () => {
+    const { client, calls } = capturing({ session_uuid: 's-3', status: 'in_progress' })
+    await client.sessions.dial({ to: { identity: 'agent-1' }, ...timing })
+    expect(calls[0]!.body).toEqual({
+      to: { identity: 'agent-1' },
+      ring_timeout_sec: 30,
+      max_duration_sec: 60,
+    })
+  })
+
+  it('refuses what the platform refuses, naming the conflict', async () => {
+    const { client } = capturing()
+    const dial = (options: object) => client.sessions.dial({ ...timing, ...options } as never)
+
+    await expect(dial({ to: '+1', from: '+2', trunkId: 'hot-1' })).rejects.toThrow(/trunkId/)
+    await expect(dial({ to: { identity: 'a' }, from: '+2' })).rejects.toThrow(/identity takes no from/)
+    await expect(dial({ to: '+1', from: '+2', forwardedSessionUuid: 's' })).rejects.toThrow(/leave from off/)
+  })
+})

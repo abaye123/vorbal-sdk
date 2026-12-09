@@ -120,10 +120,7 @@ export interface ListSessionsQuery {
   createdBefore?: Timestamp
 }
 
-export interface DialOptions {
-  to: E164
-  /** Must be on the app's caller-ID allow-list, otherwise the dial is rejected with 403. */
-  from: E164
+interface DialTiming {
   /**
    * Measured from the moment the request is accepted, not from first ring.
    * Call setup consumes part of it, so the callee hears fewer rings than this.
@@ -131,23 +128,58 @@ export interface DialOptions {
   ringTimeoutSec: number
   /** Post-answer cap on total call length. */
   maxDurationSec: number
+}
+
+/** Call a phone number from one of your caller IDs. */
+export interface DialNumberOptions extends DialTiming {
+  to: E164
+  /** Must be on the app's caller-ID allow-list, otherwise the dial is rejected with 403. */
+  from: E164
   /**
-   * Pin the call to one outbound route instead of letting the platform pick
-   * the cheapest one with capacity. A pinned dial never falls back: if that
-   * route is saturated the dial fails with `529`.
+   * The pre-2026-11-22 way to forward a call showing the original caller.
+   * Translated: sent as `forwarded_session_uuid`, and `from` is then left off,
+   * because the platform refuses the two together.
    *
-   * Documented on 2026-10-21. **On 2026-10-26 the live gateway still rejected
-   * it** with `422 The "trunk_id" field is not allowed`, so it is only sent
-   * when you set it, and setting it today fails the dial.
-   */
-  trunkId?: string
-  /**
-   * Present the caller ID of a live inbound phone Session owned by the same
-   * application, for example to forward a call while showing the original
-   * caller. Same deployment status as {@link DialOptions.trunkId}.
+   * @deprecated Use {@link DialForwardOptions}.
    */
   callerIdSessionUuid?: SessionUuid
+  forwardedSessionUuid?: never
 }
+
+/**
+ * Forward a live inbound call to a number, showing the original caller.
+ *
+ * The caller ID comes from that inbound Session, so there is no `from`.
+ * Replaced `caller_id_session_uuid` plus `from` on 2026-11-22, and must be
+ * enabled for the application by support; until then the dial answers `403`.
+ */
+export interface DialForwardOptions extends DialTiming {
+  to: E164
+  /** A live inbound phone Session of the same application. */
+  forwardedSessionUuid: SessionUuid
+  from?: never
+}
+
+/**
+ * Ring a browser or SIP-over-WebSocket client by the identity it connected
+ * with. `409` when no device is connected as that identity or it already has
+ * a Session. Added 2026-11-05.
+ */
+export interface DialIdentityOptions extends DialTiming {
+  to: { identity: string }
+  from?: never
+  forwardedSessionUuid?: never
+}
+
+/**
+ * Where an outbound call goes and what it shows.
+ *
+ * `trunkId` is gone: documented on 2026-10-21, never accepted live, and
+ * refused with `422` since 2026-11-15. A dial `503` now always means routing is
+ * briefly unavailable and is worth retrying; a dial no route could ever carry
+ * answers `500 internal_error` with a `support_id` since 2026-11-30.
+ */
+export type DialOptions = DialNumberOptions | DialForwardOptions | DialIdentityOptions
 
 /**
  * Why an inbound call is being refused, chosen by you rather than inferred.

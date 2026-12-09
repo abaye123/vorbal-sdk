@@ -226,25 +226,18 @@ export class SessionsResource {
    *
    * Since 2026-10-21 admission says even less than it did: the platform paces
    * call starts per route, so a `202` does not mean the far end is ringing yet.
-   * A dial beyond the application's concurrent setup cap, or with every
-   * eligible route saturated, answers `529` with `Retry-After: 5`, which the
-   * transport honours. A dial for which no route matches the caller ID and
-   * destination price at all answers `503`; that is configuration, not load.
+   * With every eligible route saturated a dial answers `529` with
+   * `Retry-After: 1`, which the transport honours. Since 2026-11-30 a `503`
+   * means only that routing is briefly unavailable, and a dial no route could
+   * ever carry answers `500 internal_error` with a `support_id` to quote.
+   *
+   * Three shapes: a number from one of your caller IDs, a forward of a live
+   * inbound call showing its caller, or a browser identity.
    */
   async dial(options: DialOptions, request?: CommandOptions): Promise<DialAck> {
     const raw = await this.t.request<any>('POST', this.t.appPath('/sessions:dial'), {
       ...cmd(request),
-      body: {
-        to: options.to,
-        from: options.from,
-        ring_timeout_sec: options.ringTimeoutSec,
-        max_duration_sec: options.maxDurationSec,
-        // Sent only when set: the live gateway rejected both on 2026-10-26.
-        ...(options.trunkId !== undefined ? { trunk_id: options.trunkId } : {}),
-        ...(options.callerIdSessionUuid !== undefined
-          ? { caller_id_session_uuid: options.callerIdSessionUuid }
-          : {}),
-      },
+      body: dialBody(options),
     })
     return { sessionUuid: raw.session_uuid, status: raw.status }
   }
@@ -305,6 +298,36 @@ export class SessionsResource {
     })
     return toSessionSummary(raw)
   }
+}
+
+/**
+ * The wire body of a dial, from whichever of the three shapes was given.
+ *
+ * Untyped callers are checked for the combinations the platform refuses,
+ * because each refusal reads like a malformed body rather than naming the
+ * conflict.
+ */
+function dialBody(options: DialOptions): Record<string, unknown> {
+  const loose = options as DialOptions & { trunkId?: unknown; callerIdSessionUuid?: string }
+  if (loose.trunkId !== undefined) {
+    throw new TypeError('dial(): trunkId is refused with 422 since 2026-11-15; remove it')
+  }
+  const forwarded = options.forwardedSessionUuid ?? loose.callerIdSessionUuid
+  const timing = { ring_timeout_sec: options.ringTimeoutSec, max_duration_sec: options.maxDurationSec }
+
+  if (typeof options.to === 'object') {
+    if (options.from !== undefined || forwarded !== undefined) {
+      throw new TypeError('dial(): a call to an identity takes no from and no forwarded session')
+    }
+    return { to: { identity: options.to.identity }, ...timing }
+  }
+  if (forwarded !== undefined) {
+    if (options.forwardedSessionUuid !== undefined && options.from !== undefined) {
+      throw new TypeError('dial(): a forwarded call takes its caller ID from the session; leave from off')
+    }
+    return { to: options.to, forwarded_session_uuid: forwarded, ...timing }
+  }
+  return { to: options.to, from: options.from, ...timing }
 }
 
 export interface ListSessionsResult {
