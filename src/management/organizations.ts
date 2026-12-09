@@ -259,11 +259,11 @@ export class AppsResource {
 
 // ----------------------------------------------------------------- mapping
 
-export function toOrganization(raw: any): Organization {
+function toOrganization(raw: any): Organization {
   return { id: raw.id, name: raw.name, requireMfa: Boolean(raw.require_mfa), createdAt: raw.created_at }
 }
 
-export function toApp(raw: any): App {
+function toApp(raw: any): App {
   return {
     id: raw.id,
     description: raw.description ?? '',

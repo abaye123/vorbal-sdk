@@ -240,7 +240,7 @@ function assertScope(scope: readonly string[] | null | undefined): void {
 
 // ----------------------------------------------------------------- mapping
 
-export function toKey(raw: any): ApiKey {
+function toKey(raw: any): ApiKey {
   return {
     id: raw.id,
     name: raw.name,

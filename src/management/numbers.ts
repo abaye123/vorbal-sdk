@@ -50,7 +50,8 @@ export interface PhoneNumber {
   releasesAt: string | null
 }
 
-interface ListNumbersBase extends PageOptions, CallOptions {
+/** The filters {@link ListNumbersOptions} shares with every list. */
+export interface ListNumbersBase extends PageOptions, CallOptions {
   /** Only numbers of this type. Without it fax numbers are listed too, since 2026-11-30. */
   type?: NumberType
 }
@@ -445,7 +446,7 @@ export class VerificationsResource {
 
 // ----------------------------------------------------------------- mapping
 
-export function toNumber(raw: any): PhoneNumber {
+function toNumber(raw: any): PhoneNumber {
   return {
     number: raw.number,
     type: raw.type ?? 'phone',

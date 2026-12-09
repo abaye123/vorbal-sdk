@@ -173,7 +173,8 @@ export interface AppPerformance {
   operations: OperationPerformance[]
 }
 
-type PeriodOptions = UsagePeriod & PageOptions & CallOptions
+/** A {@link UsagePeriod} with paging. */
+export type UsagePeriodOptions = UsagePeriod & PageOptions & CallOptions
 
 // --------------------------------------------------------------- resources
 
@@ -214,7 +215,7 @@ export class UsageResource {
    * Durations are clipped to the period; a call counts as an attempt in the
    * period it started.
    */
-  async listSummaries(options: PeriodOptions & { app?: string }): Promise<Page<UsageSummary>> {
+  async listSummaries(options: UsagePeriodOptions & { app?: string }): Promise<Page<UsageSummary>> {
     const raw = await this.t.request<any>('GET', orgPath(this.organization, '/usage/summaries'), {
       ...options,
       query: { ...periodQuery(options), app: options.app },
@@ -223,12 +224,14 @@ export class UsageResource {
   }
 
   /** Every summary, page after page. */
-  listAllSummaries(options: PeriodOptions & { app?: string }): AsyncGenerator<UsageSummary, void, undefined> {
+  listAllSummaries(
+    options: UsagePeriodOptions & { app?: string },
+  ): AsyncGenerator<UsageSummary, void, undefined> {
     return paginate((pageToken) => this.listSummaries({ ...options, pageToken }), options.pageToken)
   }
 
   /** The app's sessions that overlapped the period, newest first. */
-  async listSessions(app: string, options: PeriodOptions): Promise<Page<SessionUsageRecord>> {
+  async listSessions(app: string, options: UsagePeriodOptions): Promise<Page<SessionUsageRecord>> {
     const raw = await this.t.request<any>('GET', this.#appPath(app, '/usage/sessions'), {
       ...options,
       query: periodQuery(options),
@@ -237,12 +240,15 @@ export class UsageResource {
   }
 
   /** Every session record, page after page. */
-  listAllSessions(app: string, options: PeriodOptions): AsyncGenerator<SessionUsageRecord, void, undefined> {
+  listAllSessions(
+    app: string,
+    options: UsagePeriodOptions,
+  ): AsyncGenerator<SessionUsageRecord, void, undefined> {
     return paginate((pageToken) => this.listSessions(app, { ...options, pageToken }), options.pageToken)
   }
 
   /** Each time a session was in one of the app's rooms during the period, newest first. */
-  async listRooms(app: string, options: PeriodOptions): Promise<Page<RoomUsageRecord>> {
+  async listRooms(app: string, options: UsagePeriodOptions): Promise<Page<RoomUsageRecord>> {
     const raw = await this.t.request<any>('GET', this.#appPath(app, '/usage/rooms'), {
       ...options,
       query: periodQuery(options),
@@ -251,12 +257,12 @@ export class UsageResource {
   }
 
   /** Every room record, page after page. */
-  listAllRooms(app: string, options: PeriodOptions): AsyncGenerator<RoomUsageRecord, void, undefined> {
+  listAllRooms(app: string, options: UsagePeriodOptions): AsyncGenerator<RoomUsageRecord, void, undefined> {
     return paginate((pageToken) => this.listRooms(app, { ...options, pageToken }), options.pageToken)
   }
 
   /** The app's recordings that overlapped the period, newest first. */
-  async listRecordings(app: string, options: PeriodOptions): Promise<Page<RecordingUsageRecord>> {
+  async listRecordings(app: string, options: UsagePeriodOptions): Promise<Page<RecordingUsageRecord>> {
     const raw = await this.t.request<any>('GET', this.#appPath(app, '/usage/recordings'), {
       ...options,
       query: periodQuery(options),
@@ -267,7 +273,7 @@ export class UsageResource {
   /** Every recording record, page after page. */
   listAllRecordings(
     app: string,
-    options: PeriodOptions,
+    options: UsagePeriodOptions,
   ): AsyncGenerator<RecordingUsageRecord, void, undefined> {
     return paginate((pageToken) => this.listRecordings(app, { ...options, pageToken }), options.pageToken)
   }
@@ -305,7 +311,7 @@ export class UsageResource {
   }
 }
 
-function periodQuery(options: PeriodOptions): Record<string, string | number | undefined> {
+function periodQuery(options: UsagePeriodOptions): Record<string, string | number | undefined> {
   return { start_time: options.startTime, end_time: options.endTime, ...pageQuery(options) }
 }
 

@@ -49,6 +49,11 @@
       "types": "./dist/tts.d.ts",
       "import": "./dist/tts.js",
       "require": "./dist/tts.cjs"
+    },
+    "./management": {
+      "types": "./dist/management.d.ts",
+      "import": "./dist/management.js",
+      "require": "./dist/management.cjs"
     }
   },
   "scripts": {
