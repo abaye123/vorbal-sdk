@@ -1379,7 +1379,7 @@ function assertAudience(audience: RoomAudience, sessionUuid: SessionUuid): void 
 function toRoomParticipant(raw: any): RoomParticipant {
   // A participant listed before 2026-11-04 only had `muted`; read either.
   const audience: RoomAudience = raw.audience ?? { type: raw.muted ? 'nobody' : 'everyone' }
-  return { uuid: raw.uuid, audience, muted: audience.type !== 'everyone' }
+  return { uuid: raw.uuid, audience, status: raw.status ?? null, muted: audience.type !== 'everyone' }
 }
 
 /**

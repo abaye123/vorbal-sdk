@@ -498,10 +498,22 @@ export type RoomAudience =
   | { type: 'nobody' }
   | { type: 'participants'; participants: AudienceRecipient[] }
 
+/**
+ * Whether a participant has entered the room yet.
+ *
+ * A participant is listed, and counts toward `participantCount` and the cap,
+ * from the moment its add is accepted. It is `joining` until
+ * `room.participant.joined` fires and `joined` after; a join that fails
+ * removes it. Added 2026-11-24.
+ */
+export type RoomParticipantStatus = 'joining' | 'joined' | (string & {})
+
 export interface RoomParticipant {
   uuid: SessionUuid
   /** Since 2026-11-04. */
   audience: RoomAudience
+  /** Since 2026-11-24. Null from a deployment that does not report it. */
+  status: RoomParticipantStatus | null
   /**
    * True unless the whole room hears the participant, so a whisper counts as
    * muted here. Derived from `audience`, which the platform reports in its place.

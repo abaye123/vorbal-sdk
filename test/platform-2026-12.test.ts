@@ -116,6 +116,7 @@ describe('room audiences replace muting (2026-11-04)', () => {
     })
     const { participants } = await client.rooms.listParticipants('room-1')
 
+    expect(participants.every((p) => p.status === 'joined')).toBe(true)
     expect(participants.map((p) => [p.uuid, p.audience.type, p.muted])).toEqual([
       ['a', 'everyone', false],
       ['b', 'nobody', true],
@@ -173,5 +174,20 @@ describe('room audiences replace muting (2026-11-04)', () => {
       ['sess-1', 'nobody', undefined],
       ['sess-1', 'participants', { reason: 'execution_failed', failedParticipants: ['sess-3'] }],
     ])
+  })
+})
+
+describe('participant status (2026-11-24)', () => {
+  it('reports a participant that is still joining', async () => {
+    const { client } = capturing({ uuid: 'sess-1', audience: { type: 'everyone' }, status: 'joining' })
+    const participant = await client.rooms.getParticipant('room-1', 'sess-1')
+
+    // Listed and counted toward the cap from acceptance, before it can hear anything.
+    expect(participant.status).toBe('joining')
+  })
+
+  it('is null rather than invented when a deployment leaves it out', async () => {
+    const { client } = capturing({ uuid: 'sess-1', audience: { type: 'everyone' } })
+    expect((await client.rooms.getParticipant('room-1', 'sess-1')).status).toBeNull()
   })
 })
