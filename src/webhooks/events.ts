@@ -226,7 +226,16 @@ export interface PlaybackStoppedEvent extends EventBase {
   /** Retains the originating play command's id, even when a later stop caused it. */
   operationUuid: OperationId
   urls: string[]
+  /**
+   * Where the single file stopped. Absent for a playlist of several URLs since
+   * 2026-11-11, because it only ever described one file of the list without
+   * saying which: treat absence as unknown, not zero, and follow a list
+   * through its `playback.file.ended` events.
+   */
   offsetMs?: number
+  /** Whether `offsetMs` is an estimate, as every MP3 seek is since 2026-11-08. Single file only. */
+  offsetEstimated?: boolean
+  /** Audio read for the single file. Absent for a playlist since 2026-11-11. */
   durationMs?: number
 }
 
@@ -255,11 +264,46 @@ export interface PlaybackFileEndedEvent extends EventBase {
 /** `stopped` means playback was stopped while this file was playing. */
 export type PlaybackFileEndReason = 'completed' | 'stopped' | (string & {})
 
+/**
+ * What went wrong with a playback, in broad terms.
+ *
+ * Until 2026-11-23 this travelled in `reason`. `media_unavailable` also covers
+ * a first file whose server was unreachable or refused access since
+ * 2026-11-24, which used to be `preparation_failed`; `404` and `410` stay
+ * `file_not_found`.
+ */
+export type PlaybackError =
+  | 'media_unavailable'
+  | 'file_not_found'
+  | 'preparation_failed'
+  | 'no_active_playback'
+  | 'timeout'
+  | (string & {})
+
+/** The specific cause of a failed `type: stream` playback, since 2026-11-23. */
+export type StreamFailureReason =
+  | 'unsupported_format'
+  | 'source_unavailable'
+  | 'startup_timeout'
+  | 'idle_timeout'
+  | 'decode_failed'
+  | (string & {})
+
+/**
+ * A playback failed.
+ *
+ * **Breaking on 2026-11-23**: the value `reason` used to carry moved to
+ * `error`, matching `websocket.failed`, and `reason` became an optional, more
+ * specific cause for live streams. Read `error` where you read `reason`.
+ */
 export interface PlaybackFailedEvent extends EventBase {
   event: 'playback.failed'
   sessionUuid: SessionUuid
   operationUuid: OperationId
-  reason: string
+  /** The broad category: the value `reason` carried before 2026-11-23. */
+  error: PlaybackError
+  /** The specific cause of a live stream failure, when there is one. */
+  reason?: StreamFailureReason
   urls: string[]
 }
 
@@ -505,7 +549,9 @@ export interface RoomPlaybackFailedEvent extends EventBase {
   roomId: RoomId
   operationUuid: OperationId
   urls: string[]
-  error: string
+  error: PlaybackError
+  /** The specific cause of a live stream failure, since 2026-11-23. */
+  reason?: StreamFailureReason
 }
 
 // ---------------------------------------------------------------- websocket

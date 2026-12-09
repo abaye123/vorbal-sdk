@@ -184,7 +184,13 @@ export interface PlayFiles {
 }
 
 /**
- * A hosted live AAC stream, played until replaced or stopped.
+ * A hosted live stream, played until replaced or stopped.
+ *
+ * Since 2026-11-12 the request answers `202` at once, as file playback does,
+ * instead of waiting for the current audio to stop; a stream the call cannot
+ * start ends with `playback.failed` within about 15 seconds. A retry carrying
+ * the same `Idempotency-Key` returns the original `202` and does not start a
+ * new attempt, even after that attempt failed: try again with a new key.
  *
  * Narrowed on 2026-08-30. Until then `stream` also covered audio you generated
  * yourself and uploaded; that half became {@link PlayPush}. If you are handing
@@ -201,8 +207,12 @@ export interface PlayStream {
   format?: StreamFormat
 }
 
-/** The two hosted live formats: a raw AAC stream, or an HLS playlist. */
-export type StreamFormat = 'aac' | 'hls'
+/**
+ * The hosted live formats: a raw AAC stream, a direct MP3 stream such as an
+ * Icecast station (since 2026-11-23), or an HLS playlist, which may carry MP3
+ * audio too. Omit the format to let the platform detect it.
+ */
+export type StreamFormat = 'aac' | 'mp3' | 'hls'
 
 /**
  * Indefinite silence. Useful to hold the line open.

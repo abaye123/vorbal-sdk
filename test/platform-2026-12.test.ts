@@ -12,6 +12,7 @@ interface Captured {
   method: string
   path: string
   body: any
+  operationId: string | undefined
 }
 
 function capturing(respondWith: unknown = { operation_uuid: 'op-1', status: 'in_progress' }) {
@@ -22,6 +23,7 @@ function capturing(respondWith: unknown = { operation_uuid: 'op-1', status: 'in_
       method: init?.method ?? 'GET',
       path: new URL(String(input)).pathname + new URL(String(input)).search,
       body: raw ? JSON.parse(raw) : undefined,
+      operationId: ((init?.headers ?? {}) as Record<string, string>)['Operation-UUID'],
     })
     return new Response(JSON.stringify(respondWith), {
       status: 200,
@@ -375,5 +377,56 @@ describe('deleting an occupied room (2026-11-04)', () => {
       'DELETE /v1/apps/a/rooms/room-1/participants/sess-1',
       'DELETE /v1/apps/a/rooms/room-1',
     ])
+  })
+})
+
+describe('playback (2026-11-11 to 2026-11-24)', () => {
+  it('plays a direct MP3 live stream', async () => {
+    const { client, calls } = capturing()
+    await client.playback.play('sess-1', {
+      type: 'stream',
+      url: 'https://radio.test/live.mp3',
+      format: 'mp3',
+    })
+    expect(calls[0]!.body).toEqual({ type: 'stream', url: 'https://radio.test/live.mp3', format: 'mp3' })
+  })
+
+  it('reads the category from error and the finer cause from reason', () => {
+    const event = normaliseEvent(
+      {
+        aud: 'app_test',
+        event: 'playback.failed',
+        session_uuid: 'sess-1',
+        operation_uuid: 'op-1',
+        error: 'media_unavailable',
+        reason: 'unsupported_format',
+        urls: ['https://radio.test/live'],
+        timestamp: '2026-11-23T10:00:00.000Z',
+      },
+      null,
+    )
+    expect(event).toMatchObject({ error: 'media_unavailable', reason: 'unsupported_format' })
+  })
+
+  it('names both in the error a failed wait rejects with', async () => {
+    const { client, calls, events } = capturing()
+    const played = client.call('sess-1').play(['https://cdn.test/a.wav'], { timeoutMs: 500 })
+    await new Promise((r) => setTimeout(r, 0))
+    await events.dispatch(
+      normaliseEvent(
+        {
+          aud: 'app_test',
+          event: 'playback.failed',
+          session_uuid: 'sess-1',
+          operation_uuid: calls[0]!.operationId,
+          error: 'media_unavailable',
+          reason: 'source_unavailable',
+          urls: [],
+          timestamp: 't',
+        },
+        null,
+      ),
+    )
+    await expect(played).rejects.toThrow('Command failed: media_unavailable (source_unavailable)')
   })
 })

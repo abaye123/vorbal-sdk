@@ -331,8 +331,11 @@ export class VoiceCommandFailedError extends Error {
   readonly event: VoiceEvent
 
   constructor(event: VoiceEvent) {
-    const reason = (event as { reason?: string }).reason ?? (event as { error?: string }).error ?? event.event
-    super(`Command failed: ${reason}`)
+    // `error` is the category and `reason` an optional finer cause, the shape
+    // playback.failed took on 2026-11-23. Name both when both are there.
+    const { error, reason } = event as { error?: string; reason?: string }
+    const detail = error && reason ? `${error} (${reason})` : (error ?? reason ?? event.event)
+    super(`Command failed: ${detail}`)
     this.name = 'VoiceCommandFailedError'
     this.event = event
   }
