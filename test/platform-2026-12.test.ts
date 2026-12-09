@@ -723,3 +723,90 @@ describe('fax (2026-11-18 to 2026-11-20)', () => {
     expect('raw' in received).toBe(false)
   })
 })
+
+describe('browser calling (2026-11-05 to 2026-12-06)', () => {
+  it('creates a token and hands back the connection details', async () => {
+    const { client, calls } = capturing({
+      client_token_id: 'ct_1',
+      identity: 'agent-1',
+      protocol: 'sip_wss',
+      ws_url: 'wss://sip.test',
+      sip_uri: 'sip:agent-1@sip.test',
+      username: 'ct_1',
+      password: 'secret',
+      ice_servers: [],
+      created_at: 'a',
+      expires_at: 'b',
+    })
+    const token = await client.clientTokens.create({ identity: 'agent-1', ttlSeconds: 600 })
+
+    expect(calls[0]).toMatchObject({ method: 'POST', path: `${APP}/client_tokens` })
+    expect(calls[0]!.body).toEqual({ identity: 'agent-1', ttl_seconds: 600 })
+    expect(token).toMatchObject({
+      clientTokenId: 'ct_1',
+      wsUrl: 'wss://sip.test',
+      password: 'secret',
+      iceServers: [],
+    })
+  })
+
+  it('refuses an identity the platform refuses', async () => {
+    const { client, calls } = capturing()
+    await expect(client.clientTokens.create({ identity: 'Agent 1' })).rejects.toThrow(/identity must be/)
+    expect(calls).toHaveLength(0)
+  })
+
+  it('lists, reads and revokes tokens', async () => {
+    const listed = {
+      client_token_id: 'ct_1',
+      identity: 'agent-1',
+      registered: true,
+      last_used_at: null,
+      created_at: 'a',
+      expires_at: 'b',
+    }
+    const { client, calls } = capturing({ client_tokens: [listed], ...listed })
+
+    expect(await client.clientTokens.list({ identity: 'agent-1' })).toEqual([
+      {
+        clientTokenId: 'ct_1',
+        identity: 'agent-1',
+        registered: true,
+        lastUsedAt: null,
+        createdAt: 'a',
+        expiresAt: 'b',
+      },
+    ])
+    await client.clientTokens.get('ct_1')
+    await client.clientTokens.revoke('ct_1')
+
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      `GET ${APP}/client_tokens?identity=agent-1`,
+      `GET ${APP}/client_tokens/ct_1`,
+      `DELETE ${APP}/client_tokens/ct_1`,
+    ])
+  })
+
+  it('types the online status events and the identity of a browser session', () => {
+    const offline = normaliseEvent(
+      { aud: 'app_test', event: 'client.offline', identity: 'agent-1', reason: 'replaced', timestamp: 't' },
+      null,
+    )
+    expect(offline).toMatchObject({ event: 'client.offline', identity: 'agent-1', reason: 'replaced' })
+
+    const created = normaliseEvent(
+      {
+        aud: 'app_test',
+        event: 'session.created',
+        session_uuid: 's',
+        type: 'webrtc',
+        identity: 'agent-1',
+        caller_id: '',
+        did: '',
+        timestamp: 't',
+      },
+      null,
+    )
+    expect(created).toMatchObject({ type: 'webrtc', identity: 'agent-1' })
+  })
+})

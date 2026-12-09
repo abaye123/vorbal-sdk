@@ -36,6 +36,10 @@ import type {
   RoomStatus,
   RoomSummary,
   RoomVoiceActivityConfig,
+  ClientToken,
+  ClientTokenId,
+  CreateClientTokenOptions,
+  CreatedClientToken,
   MessageDocument,
   SendFaxOptions,
   SendMessageOptions,
@@ -403,6 +407,7 @@ function toSessionSummary(raw: any): SessionSummary {
     type: raw.type,
     callerId: raw.caller_id ?? null,
     did: raw.did ?? null,
+    ...(raw.identity !== undefined ? { identity: raw.identity } : {}),
     createdAt: raw.created_at,
   }
 }
@@ -1785,6 +1790,95 @@ function toMessageDocument(raw: any): MessageDocument {
 
 function stripUndefined<T extends object>(value: T): T {
   return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T
+}
+
+const CLIENT_IDENTITY = /^[a-z0-9._-]{1,64}$/
+
+/**
+ * Browser calling: tokens a browser uses to connect as an `identity` over SIP
+ * over WebSocket, place calls and be dialled. Since 2026-11-05, and only once
+ * support has approved browser calling for the application.
+ *
+ * Each call a browser makes or takes is an ordinary Session of type `webrtc`.
+ * An identity may hold two live tokens, which is what lets a token be rotated
+ * without dropping the user: create the new one, switch the client to it, then
+ * revoke the old. A newer token that connects replaces the device on the older
+ * one.
+ */
+export class ClientTokensResource {
+  constructor(private readonly t: Transport) {}
+
+  /**
+   * Create a token. `409` when the identity already holds two live tokens.
+   * Call this from your server only, and send the result to that user's
+   * browser.
+   */
+  async create(
+    options: CreateClientTokenOptions,
+    request?: IdempotentCommandOptions,
+  ): Promise<CreatedClientToken> {
+    if (!CLIENT_IDENTITY.test(options.identity)) {
+      throw new TypeError('clientTokens.create(): identity must be 1 to 64 of a-z, 0-9, ".", "_" or "-"')
+    }
+    const raw = await this.t.request<any>('POST', this.t.appPath('/client_tokens'), {
+      ...cmd(request),
+      body: {
+        identity: options.identity,
+        ...(options.ttlSeconds !== undefined ? { ttl_seconds: options.ttlSeconds } : {}),
+      },
+    })
+    return {
+      clientTokenId: raw.client_token_id,
+      identity: raw.identity,
+      protocol: raw.protocol,
+      wsUrl: raw.ws_url,
+      sipUri: raw.sip_uri,
+      username: raw.username,
+      password: raw.password,
+      iceServers: raw.ice_servers ?? [],
+      createdAt: raw.created_at,
+      expiresAt: raw.expires_at,
+    }
+  }
+
+  /** The application's live tokens, optionally of one identity. */
+  async list(filter: { identity?: string } = {}): Promise<ClientToken[]> {
+    const raw = await this.t.request<any>('GET', this.t.appPath('/client_tokens'), {
+      query: { identity: filter.identity },
+    })
+    return (raw.client_tokens ?? []).map(toClientToken)
+  }
+
+  async get(clientTokenId: ClientTokenId): Promise<ClientToken> {
+    const raw = await this.t.request<any>(
+      'GET',
+      this.t.appPath(`/client_tokens/${encodeURIComponent(clientTokenId)}`),
+    )
+    return toClientToken(raw)
+  }
+
+  /**
+   * Stop a token from authenticating new connections. A call already in
+   * progress on it continues: end it with `sessions.hangup()` if it must stop.
+   */
+  async revoke(clientTokenId: ClientTokenId, request?: CommandOptions): Promise<void> {
+    await this.t.request(
+      'DELETE',
+      this.t.appPath(`/client_tokens/${encodeURIComponent(clientTokenId)}`),
+      cmd(request),
+    )
+  }
+}
+
+function toClientToken(raw: any): ClientToken {
+  return {
+    clientTokenId: raw.client_token_id,
+    identity: raw.identity,
+    registered: Boolean(raw.registered),
+    lastUsedAt: raw.last_used_at ?? null,
+    createdAt: raw.created_at,
+    expiresAt: raw.expires_at,
+  }
 }
 
 /** What {@link FilesResource.upload} accepts: the PDF bytes. */

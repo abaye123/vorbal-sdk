@@ -23,6 +23,7 @@ export {
   RelayResource,
   MessagesResource,
   FilesResource,
+  ClientTokensResource,
   PaymentsResource,
   AppResource,
   // The pre-2026-08-27 name for AppResource, kept so an application holding it
@@ -107,6 +108,9 @@ export type {
 export type {
   DigitsCollectedEvent,
   DtmfReceivedEvent,
+  ClientOfflineEvent,
+  ClientOfflineReason,
+  ClientOnlineEvent,
   MessageDeliveryStatusEvent,
   MessageProgressEvent,
   MessageReceivedEvent,

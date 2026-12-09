@@ -64,6 +64,8 @@ export interface SessionCreatedEvent extends EventBase {
    * before reading `callerId` and `did`.
    */
   type: SessionType
+  /** The browser client identity, on a `webrtc` session. Since 2026-11-05. */
+  identity?: string
 }
 
 export interface SessionRingingStartedEvent extends EventBase {
@@ -949,6 +951,36 @@ export interface MessageReceivedEvent extends MessageEventBase {
   content: { type: 'document'; fileUuid: string; mediaUrl?: string; expiresAt?: Timestamp }
 }
 
+// ----------------------------------------------------------- browser clients
+
+/**
+ * A browser client came online with a token and can now be dialled as its
+ * identity. Staying online does not send it again, and a client that only
+ * places calls is never online. Since 2026-12-06.
+ */
+export interface ClientOnlineEvent extends EventBase {
+  event: 'client.online'
+  identity: string
+}
+
+/**
+ * Why a client can no longer be dialled: it disconnected or signed out, it
+ * stopped refreshing its registration, a newer token of its identity took
+ * over, or its token was revoked.
+ */
+export type ClientOfflineReason = 'client' | 'expired' | 'replaced' | 'revoked' | (string & {})
+
+/**
+ * A browser client can no longer receive calls. Events of one identity arrive
+ * in order, so a replacement sends this before the next `client.online`; an
+ * expired client is reported within about a minute.
+ */
+export interface ClientOfflineEvent extends EventBase {
+  event: 'client.offline'
+  identity: string
+  reason: ClientOfflineReason
+}
+
 // ------------------------------------------------------------------- unknown
 
 /**
@@ -1011,6 +1043,8 @@ export type VoiceEvent =
   | MessageSendingEvent
   | MessageProgressEvent
   | MessageReceivedEvent
+  | ClientOnlineEvent
+  | ClientOfflineEvent
   | WebsocketConnectedEvent
   | WebsocketDisconnectedEvent
   | WebsocketFailedEvent
@@ -1093,6 +1127,8 @@ export const PLATFORM_EVENT_NAMES = [
   'message.sending',
   'message.progress',
   'message.received',
+  'client.online',
+  'client.offline',
   'websocket.disconnected',
   'websocket.failed',
   'websocket.audio_playback_completed',

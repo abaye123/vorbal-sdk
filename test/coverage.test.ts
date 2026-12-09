@@ -40,6 +40,7 @@ function toPattern(path: string): string {
     .replace(`/${UUID}`, '/{uuid}')
     .replace(`/${RECORDING}`, '/{recording_uuid}')
     .replace(`/${MESSAGE}`, '/{message_uuid}')
+    .replace('/client_tokens/ct_1', '/client_tokens/{client_token_id}')
     .replace(`/media-streams/${OPERATION}/`, '/media-streams/{operation_uuid}/')
     .replace(/\?.*$/, '')
 }
@@ -150,6 +151,10 @@ async function exerciseEveryMethod(): Promise<Set<string>> {
   await messages.list()
   await messages.get(MESSAGE)
   await voice.files.upload(new Uint8Array([37, 80, 68, 70]))
+  await voice.clientTokens.create({ identity: 'agent-1' })
+  await voice.clientTokens.list()
+  await voice.clientTokens.get('ct_1')
+  await voice.clientTokens.revoke('ct_1')
 
   await voice.rooms.list()
   await voice.rooms.create()
@@ -235,10 +240,6 @@ const WITHDRAWN_FROM_THE_CONTRACT: Record<string, string> = Object.fromEntries(
  * is left. It must be empty, and then deleted, before a release.
  */
 const NOT_YET_WRAPPED: Record<string, string> = {
-  'GET /v1/apps/{app_uuid}/client_tokens': 'Browser calling, 2026-11-05',
-  'POST /v1/apps/{app_uuid}/client_tokens': 'Browser calling, 2026-11-05',
-  'GET /v1/apps/{app_uuid}/client_tokens/{client_token_id}': 'Browser calling, 2026-11-05',
-  'DELETE /v1/apps/{app_uuid}/client_tokens/{client_token_id}': 'Browser calling, 2026-11-05',
   'GET /v1/apps/{app_uuid}/sessions/{uuid}/usage': 'Session usage, 2026-11-14',
 }
 

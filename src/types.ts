@@ -93,6 +93,8 @@ export interface SessionSummary {
   type: SessionType
   callerId: E164 | null
   did: E164 | null
+  /** The browser client identity of a `webrtc` session, since 2026-11-05. */
+  identity?: string
   createdAt: Timestamp
 }
 
@@ -709,6 +711,56 @@ export interface RecordingStartAck extends CommandAck {
 /** A push playback that was admitted, with the target to send the bytes to. */
 export interface PushPlaybackAck extends CommandAck {
   ingest: IngestTarget
+}
+
+// ---------------------------------------------------------- browser calling
+
+/** `ct_` followed by 32 hex digits. */
+export type ClientTokenId = string
+
+/** An ICE server for the browser's peer connection. Empty today: no TURN is provided. */
+export interface IceServer {
+  urls: string[]
+  username?: string
+  credential?: string
+}
+
+/**
+ * A client token as listed or read back. Never carries the password.
+ */
+export interface ClientToken {
+  clientTokenId: ClientTokenId
+  identity: string
+  /** Whether a client is online with this token and can be dialled, since 2026-12-06. */
+  registered: boolean
+  lastUsedAt: Timestamp | null
+  createdAt: Timestamp
+  expiresAt: Timestamp
+}
+
+/**
+ * A new client token, with everything the browser needs to connect over SIP
+ * over WebSocket. Hand it to the signed-in user's browser only: `password`
+ * appears in this response and never again.
+ */
+export interface CreatedClientToken {
+  clientTokenId: ClientTokenId
+  identity: string
+  protocol: 'sip_wss' | (string & {})
+  wsUrl: string
+  sipUri: string
+  username: string
+  password: string
+  iceServers: IceServer[]
+  createdAt: Timestamp
+  expiresAt: Timestamp
+}
+
+export interface CreateClientTokenOptions {
+  /** 1 to 64 lowercase letters, digits, dots, underscores or hyphens. */
+  identity: string
+  /** 60 to 31536000; the platform defaults to 3600. */
+  ttlSeconds?: number
 }
 
 // ------------------------------------------------------------- SMS and fax
