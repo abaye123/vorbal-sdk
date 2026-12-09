@@ -510,3 +510,39 @@ describe('dialling (2026-11-05 to 2026-11-30)', () => {
     await expect(dial({ to: '+1', from: '+2', forwardedSessionUuid: 's' })).rejects.toThrow(/leave from off/)
   })
 })
+
+describe('app configuration (2026-11-08 to 2026-11-29)', () => {
+  it('reads the fax numbers and a room cap that may be null', async () => {
+    const { client, calls } = capturing({
+      app_uuid: 'app_test',
+      webhook_url: null,
+      blocked_webhook_events: [],
+      inbound_phone_numbers: [],
+      outbound_caller_ids: [],
+      sms_identities: [],
+      fax_numbers: ['+97231234567'],
+      inbound_fax_numbers: ['+97231234568'],
+      limits: {
+        max_rooms: null,
+        max_participants_per_room: null,
+        monthly_call_minutes: 0,
+        monthly_dial_attempts: 0,
+        monthly_messages: 0,
+      },
+    })
+    const app = await client.app.get()
+
+    expect(calls[0]).toMatchObject({ method: 'GET', path: APP })
+    expect(app.faxNumbers).toEqual(['+97231234567'])
+    expect(app.inboundFaxNumbers).toEqual(['+97231234568'])
+    expect(app.limits.maxRooms).toBeNull()
+    // Removed with the limit itself on 2026-11-08.
+    expect(app.limits.maxConcurrentDialSetups).toBeNull()
+  })
+
+  it('refuses an empty webhook URL, which the platform answers with 400', async () => {
+    const { client, calls } = capturing()
+    await expect(client.app.setWebhookUrl('')).rejects.toThrow(/null to stop webhooks/)
+    expect(calls).toHaveLength(0)
+  })
+})

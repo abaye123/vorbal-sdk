@@ -1941,8 +1941,10 @@ export class AppResource {
       inboundPhoneNumbers: raw.inbound_phone_numbers ?? [],
       outboundCallerIds: raw.outbound_caller_ids ?? [],
       smsIdentities: raw.sms_identities ?? [],
+      faxNumbers: raw.fax_numbers ?? [],
+      inboundFaxNumbers: raw.inbound_fax_numbers ?? [],
       limits: {
-        maxRooms: raw.limits?.max_rooms,
+        maxRooms: raw.limits?.max_rooms ?? null,
         maxParticipantsPerRoom: raw.limits?.max_participants_per_room ?? null,
         monthlyCallMinutes: raw.limits?.monthly_call_minutes,
         monthlyDialAttempts: raw.limits?.monthly_dial_attempts,
@@ -1955,15 +1957,22 @@ export class AppResource {
   /**
    * Change part of the configuration.
    *
-   * A genuine PATCH: an omitted field is left alone. `webhookUrl: null` clears
-   * the endpoint, which stops webhook delivery entirely, so it is spelled as an
-   * explicit null rather than reachable by omission.
+   * A JSON Merge Patch since 2026-11-11: an omitted field is left alone and an
+   * empty patch changes nothing. `webhookUrl: null` clears the endpoint, which
+   * stops webhook delivery entirely, so it is spelled as an explicit null
+   * rather than reachable by omission. An empty string is refused with `400`
+   * since the same date, and here before it is sent.
    *
    * The route answers 204 with no body, so there is nothing to return. Call
    * {@link get} if you want to read back what stuck.
    */
   async update(patch: { webhookUrl?: string | null }, options?: CommandOptions): Promise<void> {
     const body: Record<string, unknown> = {}
+    if (patch.webhookUrl === '') {
+      throw new TypeError(
+        'update(): webhookUrl must be a URL, or null to stop webhooks; an empty string is refused',
+      )
+    }
     if ('webhookUrl' in patch) body.webhook_url = patch.webhookUrl
     await this.t.request<any>('PATCH', this.t.appPath(''), { ...cmd(options), body })
   }

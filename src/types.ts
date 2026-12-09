@@ -837,7 +837,8 @@ export interface ChargeOptions {
  * 10,000". Usage is counted either way.
  */
 export interface AppLimits {
-  maxRooms: number
+  /** Null when the app has no cap on rooms, since 2026-11-29. */
+  maxRooms: number | null
   /** Null when the platform imposes no per-room cap on this app. */
   maxParticipantsPerRoom: number | null
   /** Connected minutes per calendar month, inbound and outbound together. */
@@ -850,12 +851,10 @@ export interface AppLimits {
    */
   monthlyMessages: number
   /**
-   * Outbound calls that may be pending or ringing at once, across all routes.
-   * Default 1; `0` means unlimited. A dial beyond it answers `529` with
-   * `Retry-After: 5`, and the platform does not queue it.
+   * Always null now.
    *
-   * Null when the response leaves it out. The spec has required it since
-   * 2026-10-21, but the live gateway was not sending it on 2026-10-26.
+   * @deprecated The platform removed the concurrent dial setup limit, and this
+   * field with it, on 2026-11-08. Dials are no longer refused for it.
    */
   maxConcurrentDialSetups: number | null
 }
@@ -877,5 +876,9 @@ export interface AppConfiguration {
   inboundPhoneNumbers: E164[]
   outboundCallerIds: E164[]
   smsIdentities: string[]
+  /** Numbers the app may send faxes from, since 2026-11-18. */
+  faxNumbers: E164[]
+  /** Numbers whose received faxes reach the app, since 2026-11-20. */
+  inboundFaxNumbers: E164[]
   limits: AppLimits
 }

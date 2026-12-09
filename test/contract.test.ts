@@ -911,6 +911,8 @@ describe('app configuration', () => {
       inboundPhoneNumbers: ['+972500000000'],
       outboundCallerIds: ['+972500000001'],
       smsIdentities: [],
+      faxNumbers: [],
+      inboundFaxNumbers: [],
       limits: {
         maxRooms: 10,
         maxParticipantsPerRoom: null,
