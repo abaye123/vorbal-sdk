@@ -32,6 +32,7 @@ export {
 } from './resources.js'
 export { COLLECT_DEFAULTS, DEFAULT_KEY_DURATION_MS, RECORDING_DEFAULTS } from './resources.js'
 export type {
+  AddParticipantOptions,
   CommandOptions,
   IdempotentCommandOptions,
   ListSessionsResult,
@@ -132,6 +133,8 @@ export type {
   RoomMemberVoiceActivityEvent,
   RoomMemberVolumeChangeFailedEvent,
   RoomMemberVolumeChangedEvent,
+  RoomParticipantAudienceChangedEvent,
+  RoomParticipantAudienceChangeFailedEvent,
   RoomParticipantJoinedEvent,
   RoomParticipantLeftEvent,
   RoomParticipantMutedEvent,

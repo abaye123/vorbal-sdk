@@ -1,0 +1,177 @@
+import { describe, expect, it } from 'vitest'
+import { EventRouter, VoiceClient } from '../src/index.js'
+import { normaliseEvent } from '../src/webhooks/normalise.js'
+
+/**
+ * The platform changes between 2026-11-04 and 2026-12-08, each pinned at the
+ * level where it would otherwise fail: the wire body, the path, or the typed
+ * event.
+ */
+
+interface Captured {
+  method: string
+  path: string
+  body: any
+}
+
+function capturing(respondWith: unknown = { operation_uuid: 'op-1', status: 'in_progress' }) {
+  const calls: Captured[] = []
+  const fakeFetch: typeof fetch = async (input, init) => {
+    const raw = init?.body as string | undefined
+    calls.push({
+      method: init?.method ?? 'GET',
+      path: new URL(String(input)).pathname + new URL(String(input)).search,
+      body: raw ? JSON.parse(raw) : undefined,
+    })
+    return new Response(JSON.stringify(respondWith), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  }
+  const events = new EventRouter()
+  const client = new VoiceClient({
+    appUuid: 'app_test',
+    apiKey: 'sk_test',
+    baseUrl: 'https://gateway.test',
+    fetch: fakeFetch,
+    events,
+  })
+  return { client, calls, events }
+}
+
+const APP = '/v1/apps/app_test'
+
+describe('room audiences replace muting (2026-11-04)', () => {
+  it('sets an audience with a PUT addressed to the session', async () => {
+    const { client, calls } = capturing({ room_id: 'room-1', status: 'in_progress' })
+    const ack = await client.rooms.setAudience('sess-1', { type: 'nobody' })
+
+    expect(calls[0]).toMatchObject({
+      method: 'PUT',
+      path: `${APP}/sessions/sess-1/room/audience`,
+      body: { type: 'nobody' },
+    })
+    expect(ack).toEqual({ roomId: 'room-1', status: 'in_progress' })
+  })
+
+  it('keeps mute and unmute working by translating them to audiences', async () => {
+    const { client, calls } = capturing({ room_id: 'room-1', status: 'in_progress' })
+    await client.rooms.mute('sess-1')
+    await client.rooms.unmute('sess-1')
+
+    // The old routes are gone, so calling them would 404.
+    expect(calls.map((c) => `${c.method} ${c.path} ${JSON.stringify(c.body)}`)).toEqual([
+      `PUT ${APP}/sessions/sess-1/room/audience {"type":"nobody"}`,
+      `PUT ${APP}/sessions/sess-1/room/audience {"type":"everyone"}`,
+    ])
+  })
+
+  it('joins with an audience, and translates the deprecated muted flag', async () => {
+    const { client, calls } = capturing({ room_id: 'room-1', status: 'in_progress' })
+    await client.rooms.addParticipant('room-1', 'sess-1')
+    await client.rooms.addParticipant('room-1', 'sess-1', { muted: true })
+    await client.rooms.addParticipant('room-1', 'sess-1', {
+      audience: { type: 'participants', participants: [{ uuid: 'sess-2', volume: 7 }] },
+    })
+
+    // Omitted means everyone, the platform's default; `muted` is refused upstream.
+    expect(calls.map((c) => c.body)).toEqual([
+      { session_uuid: 'sess-1' },
+      { session_uuid: 'sess-1', audience: { type: 'nobody' } },
+      {
+        session_uuid: 'sess-1',
+        audience: { type: 'participants', participants: [{ uuid: 'sess-2', volume: 7 }] },
+      },
+    ])
+    expect(calls.every((c) => !('muted' in c.body))).toBe(true)
+  })
+
+  it('refuses the whisper lists the platform refuses, naming the rule', () => {
+    const { client } = capturing()
+    const whisper = (participants: Array<{ uuid: string; volume?: number }>) =>
+      client.rooms.setAudience('sess-1', { type: 'participants', participants: participants as never })
+
+    expect(() => whisper([])).toThrow(/at least one/)
+    expect(() => whisper([{ uuid: 'sess-1' }])).toThrow(/itself/)
+    expect(() => whisper([{ uuid: 'sess-2' }, { uuid: 'sess-2' }])).toThrow(/twice/)
+    expect(() => whisper([{ uuid: 'sess-2', volume: 10 }])).toThrow(/between 1 and 9/)
+    expect(() =>
+      client.rooms.addParticipant('room-1', 'sess-1', { muted: true, audience: { type: 'everyone' } }),
+    ).toThrow(/not both/)
+  })
+
+  it('reads the audience of a participant and derives the deprecated muted from it', async () => {
+    const { client } = capturing({
+      room_id: 'room-1',
+      has_more: false,
+      participants: [
+        { uuid: 'a', audience: { type: 'everyone' }, status: 'joined' },
+        { uuid: 'b', audience: { type: 'nobody' }, status: 'joined' },
+        {
+          uuid: 'c',
+          audience: { type: 'participants', participants: [{ uuid: 'a', volume: 5 }] },
+          status: 'joined',
+        },
+      ],
+    })
+    const { participants } = await client.rooms.listParticipants('room-1')
+
+    expect(participants.map((p) => [p.uuid, p.audience.type, p.muted])).toEqual([
+      ['a', 'everyone', false],
+      ['b', 'nobody', true],
+      ['c', 'participants', true],
+    ])
+  })
+
+  it('whispers through the room handle', async () => {
+    const { client, calls } = capturing({ room_id: 'room-1', status: 'in_progress' })
+    await client.room('room-1').whisper('sess-1', ['sess-2', { uuid: 'sess-3', volume: 3 }])
+
+    expect(calls[0]!.body).toEqual({
+      type: 'participants',
+      participants: [{ uuid: 'sess-2' }, { uuid: 'sess-3', volume: 3 }],
+    })
+  })
+
+  it('types the audience events and reports both outcomes to one listener', async () => {
+    const { client, events } = capturing()
+    const seen: unknown[] = []
+    client
+      .room('room-1')
+      .onAudienceChange((uuid, audience, failure) => seen.push([uuid, audience.type, failure]))
+
+    await events.dispatch(
+      normaliseEvent(
+        {
+          aud: 'app_test',
+          event: 'room.participant.audience_changed',
+          session_uuid: 'sess-1',
+          room_id: 'room-1',
+          audience: { type: 'nobody' },
+          timestamp: '2026-11-04T10:00:00.000Z',
+        },
+        null,
+      ),
+    )
+    await events.dispatch(
+      normaliseEvent(
+        {
+          aud: 'app_test',
+          event: 'room.participant.audience_change_failed',
+          session_uuid: 'sess-1',
+          room_id: 'room-1',
+          reason: 'execution_failed',
+          audience: { type: 'participants', participants: [{ uuid: 'sess-2', volume: 5 }] },
+          failed_participants: ['sess-3'],
+          timestamp: '2026-11-05T10:00:00.000Z',
+        },
+        null,
+      ),
+    )
+
+    expect(seen).toEqual([
+      ['sess-1', 'nobody', undefined],
+      ['sess-1', 'participants', { reason: 'execution_failed', failedParticipants: ['sess-3'] }],
+    ])
+  })
+})

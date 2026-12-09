@@ -376,11 +376,12 @@ describe('room, the rest of the surface', () => {
     await room.setParticipantVolume('sess-1', 7, 'to_participant')
     await room.setPlaybackVolume(40)
 
-    // Mute and volume are session endpoints even though they are conceptually
-    // room operations, which is easy to get wrong when reading the API alone.
+    // Audience and volume are session endpoints even though they are
+    // conceptually room operations, which is easy to get wrong when reading the
+    // API alone. Mute and unmute became audiences on 2026-11-04.
     expect(requests).toEqual([
-      'POST /v1/apps/a/sessions/sess-1/room/mute',
-      'POST /v1/apps/a/sessions/sess-1/room/unmute',
+      'PUT /v1/apps/a/sessions/sess-1/room/audience',
+      'PUT /v1/apps/a/sessions/sess-1/room/audience',
       'POST /v1/apps/a/sessions/sess-1/room/volume',
       'POST /v1/apps/a/rooms/room-1/playback/volume',
     ])

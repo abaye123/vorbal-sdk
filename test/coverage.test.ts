@@ -240,7 +240,6 @@ const NOT_YET_WRAPPED: Record<string, string> = {
   'DELETE /v1/apps/{app_uuid}/client_tokens/{client_token_id}': 'Browser calling, 2026-11-05',
   'GET /v1/apps/{app_uuid}/sessions/{uuid}/usage': 'Session usage, 2026-11-14',
   'POST /v1/apps/{app_uuid}/files': 'Fax documents, 2026-11-18',
-  'PUT /v1/apps/{app_uuid}/sessions/{uuid}/room/audience': 'Replaces mute and unmute, 2026-11-04',
   'PATCH /v1/apps/{app_uuid}/sessions/{uuid}/room/volume': 'Was a POST until 2026-11-05',
 }
 
@@ -251,8 +250,6 @@ const NOT_YET_WRAPPED: Record<string, string> = {
  * follows a removal deletes its entry, and the list goes before a release.
  */
 const REMOVED_BUT_STILL_CALLED: Record<string, string> = {
-  'POST /v1/apps/{app_uuid}/sessions/{uuid}/room/mute': 'Replaced by room/audience on 2026-11-04',
-  'POST /v1/apps/{app_uuid}/sessions/{uuid}/room/unmute': 'Replaced by room/audience on 2026-11-04',
   'POST /v1/apps/{app_uuid}/sessions/{uuid}/room/volume': 'A PATCH since 2026-11-05',
 }
 

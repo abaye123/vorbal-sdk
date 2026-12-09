@@ -1246,11 +1246,13 @@ describe('the event catalogue', () => {
       expect(KNOWN_EVENT_NAMES as readonly string[]).toContain(old)
     }
     expect(Object.keys(DEPRECATED_EVENT_ALIASES).filter((n) => n.startsWith('room.member.'))).toHaveLength(7)
-    // Plus two retired names with no alias: `message.queued`, which left the
-    // catalogue on 2026-09-22, and `websocket.connected`, which is not aliased
-    // to `session.established` because that would wake it for phone calls.
+    // Plus retired names with no alias: `message.queued`, which left the
+    // catalogue on 2026-09-22; `websocket.connected`, which is not aliased to
+    // `session.established` because that would wake it for phone calls; and
+    // the mute pair, which `audience_changed` replaced on 2026-11-04 with a
+    // payload that also reports unmuting and whispers.
     expect(KNOWN_EVENT_NAMES).toHaveLength(
-      PLATFORM_EVENT_NAMES.length + Object.keys(DEPRECATED_EVENT_ALIASES).length + 2,
+      PLATFORM_EVENT_NAMES.length + Object.keys(DEPRECATED_EVENT_ALIASES).length + 4,
     )
   })
 })

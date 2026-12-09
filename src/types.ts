@@ -469,8 +469,46 @@ export interface RoomStatus extends RoomSummary {
   voiceActivityEvents: boolean
 }
 
+/**
+ * One participant allowed to hear another, and how loudly.
+ *
+ * `volume` is how loudly this recipient hears the whisper, 1 to 9 with 5 (the
+ * default) as normal. It touches only the whisper: not how the recipient hears
+ * the rest of the room, nor the recipient's own volume setting.
+ */
+export interface AudienceRecipient {
+  uuid: SessionUuid
+  volume?: ParticipantVolume
+}
+
+/**
+ * Who in the room hears a participant.
+ *
+ * Replaced the `muted` flag on 2026-11-04: `everyone` is the old unmuted and
+ * the default, `nobody` the old muted. `participants`, added on 2026-11-05, is
+ * a whisper: only the listed participants hear this one, while they keep
+ * hearing the rest of the room normally and the room recording does not
+ * capture it. A listed Session that has left the room is dropped rather than
+ * refused, and an audience whose list empties stays silent: it is never widened
+ * to `everyone`.
+ */
+// prettier-ignore
+export type RoomAudience =
+  | { type: 'everyone' }
+  | { type: 'nobody' }
+  | { type: 'participants'; participants: AudienceRecipient[] }
+
 export interface RoomParticipant {
   uuid: SessionUuid
+  /** Since 2026-11-04. */
+  audience: RoomAudience
+  /**
+   * True unless the whole room hears the participant, so a whisper counts as
+   * muted here. Derived from `audience`, which the platform reports in its place.
+   *
+   * @deprecated The platform replaced `muted` with `audience` on 2026-11-04.
+   * Read {@link RoomParticipant.audience}.
+   */
   muted: boolean
 }
 

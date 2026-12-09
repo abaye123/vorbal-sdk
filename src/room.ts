@@ -3,6 +3,7 @@ import type { RoomsResource } from './resources.js'
 import type {
   ParticipantVolume,
   RecordingUuid,
+  RoomAudience,
   RoomId,
   RoomParticipant,
   RoomPlaybackVolume,
@@ -11,6 +12,8 @@ import type {
   VolumeDirection,
 } from './types.js'
 import type {
+  RoomParticipantAudienceChangedEvent,
+  RoomParticipantAudienceChangeFailedEvent,
   RecordingBecameAvailableEvent,
   RecordingEndedEvent,
   RoomDeletedEvent,
@@ -83,10 +86,12 @@ export class Room {
    * A session already in another room is moved rather than rejected. The
    * platform answers `409 room_full` when the participant cap is reached, which is a
    * count cap: waiting will not clear it.
+   *
+   * `audience` chooses who hears them; `muted` is its deprecated spelling.
    */
   async add(
     sessionUuid: SessionUuid,
-    options: { muted?: boolean; timeoutMs?: number } = {},
+    options: { audience?: RoomAudience; muted?: boolean; timeoutMs?: number } = {},
   ): Promise<RoomParticipantJoinedEvent> {
     const router = this.#router('add')
     const wait = router.waitFor<RoomParticipantJoinedEvent>({
@@ -97,7 +102,11 @@ export class Room {
     })
 
     try {
-      await this.#deps.rooms.addParticipant(this.roomId, sessionUuid, { muted: options.muted })
+      const { audience, muted } = options
+      await this.#deps.rooms.addParticipant(this.roomId, sessionUuid, {
+        ...(audience ? { audience } : {}),
+        ...(muted !== undefined ? { muted } : {}),
+      })
     } catch (cause) {
       wait.cancel()
       throw cause
@@ -189,12 +198,74 @@ export class Room {
     return this.#deps.rooms.setPlaybackVolume(this.roomId, volume)
   }
 
+  /**
+   * Choose who hears a participant. Resolves on admission, not on effect: a
+   * request for the audience already in effect emits no event at all, so a
+   * wait here could only time out. Use {@link Room.onAudienceChange} to follow
+   * the outcome.
+   */
+  setAudience(sessionUuid: SessionUuid, audience: RoomAudience): Promise<{ roomId: RoomId; status: string }> {
+    return this.#deps.rooms.setAudience(sessionUuid, audience)
+  }
+
+  /**
+   * Let only `recipients` hear a participant, for example a supervisor coaching
+   * an agent while the customer stays on the call. Each recipient may carry a
+   * `volume` from 1 to 9 for how loudly it hears the whisper. End the whisper
+   * with `setAudience(uuid, {type: 'everyone'})`.
+   */
+  whisper(
+    sessionUuid: SessionUuid,
+    recipients: Array<SessionUuid | { uuid: SessionUuid; volume?: ParticipantVolume }>,
+  ): Promise<{ roomId: RoomId; status: string }> {
+    const participants = recipients.map((r) => (typeof r === 'string' ? { uuid: r } : r))
+    return this.setAudience(sessionUuid, { type: 'participants', participants })
+  }
+
+  /** @deprecated The platform replaced muting with audiences on 2026-11-04. Use {@link Room.setAudience} with `nobody`. */
   mute(sessionUuid: SessionUuid): Promise<unknown> {
     return this.#deps.rooms.mute(sessionUuid)
   }
 
+  /** @deprecated Use {@link Room.setAudience} with `everyone`. */
   unmute(sessionUuid: SessionUuid): Promise<unknown> {
     return this.#deps.rooms.unmute(sessionUuid)
+  }
+
+  /**
+   * Notifies when a participant's audience takes effect, or a whisper fails.
+   * On failure `audience` is the one actually in effect, and the participant is
+   * never left audible to the whole room because of it.
+   */
+  onAudienceChange(
+    listener: (
+      sessionUuid: SessionUuid,
+      audience: RoomAudience,
+      failure?: { reason: string; failedParticipants: SessionUuid[] },
+    ) => void,
+  ): () => void {
+    const router = this.#router('onAudienceChange')
+    const offChanged = router.on(
+      'room.participant.audience_changed',
+      (event: RoomParticipantAudienceChangedEvent) => {
+        if (event.roomId === this.roomId) listener(event.sessionUuid, event.audience)
+      },
+    )
+    const offFailed = router.on(
+      'room.participant.audience_change_failed',
+      (event: RoomParticipantAudienceChangeFailedEvent) => {
+        if (event.roomId === this.roomId) {
+          listener(event.sessionUuid, event.audience, {
+            reason: event.reason,
+            failedParticipants: event.failedParticipants ?? [],
+          })
+        }
+      },
+    )
+    return () => {
+      offChanged()
+      offFailed()
+    }
   }
 
   /**

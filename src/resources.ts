@@ -29,6 +29,7 @@ import type {
   RelayMediaFormat,
   RelayOptions,
   RejectReason,
+  RoomAudience,
   RoomId,
   RoomParticipant,
   RoomPlaybackVolume,
@@ -1019,7 +1020,7 @@ export class RoomsResource {
       this.t.appPath(`/rooms/${encodeURIComponent(roomId)}/participants`),
     )
     return {
-      participants: (raw.participants ?? []).map((m: any) => ({ uuid: m.uuid, muted: Boolean(m.muted) })),
+      participants: (raw.participants ?? []).map(toRoomParticipant),
       hasMore: Boolean(raw.has_more),
     }
   }
@@ -1030,13 +1031,13 @@ export class RoomsResource {
     return { members: participants, hasMore }
   }
 
-  /** Fetch one participant. Useful to read a mute state without listing the room. */
+  /** Fetch one participant. Useful to read its audience without listing the room. */
   async getParticipant(roomId: RoomId, sessionUuid: SessionUuid): Promise<RoomParticipant> {
     const raw = await this.t.request<any>(
       'GET',
       this.t.appPath(`/rooms/${encodeURIComponent(roomId)}/participants/${encodeURIComponent(sessionUuid)}`),
     )
-    return { uuid: raw.uuid ?? sessionUuid, muted: Boolean(raw.muted) }
+    return toRoomParticipant({ ...raw, uuid: raw.uuid ?? sessionUuid })
   }
 
   /** @deprecated Renamed on 2026-09-07. Use {@link RoomsResource.getParticipant}. */
@@ -1048,17 +1049,23 @@ export class RoomsResource {
    * Add a session to the room. A session already in another room is moved,
    * not rejected. Rejected with 409 `room_full` when the participant cap is
    * reached.
+   *
+   * `audience` chooses who hears the participant from the start; omitted, the
+   * whole room does. A `participants` audience joins as `nobody` and switches
+   * once it takes effect, reported by `room.participant.audience_changed`.
    */
   addParticipant(
     roomId: RoomId,
     sessionUuid: SessionUuid,
-    participantOptions: { muted?: boolean } = {},
+    participantOptions: AddParticipantOptions = {},
     request?: CommandOptions,
   ): Promise<{ roomId: RoomId; status: string }> {
+    const audience = audienceFromOptions(participantOptions)
+    if (audience) assertAudience(audience, sessionUuid)
     return this.t
       .request<any>('POST', this.t.appPath(`/rooms/${encodeURIComponent(roomId)}/participants`), {
         ...cmd(request),
-        body: { session_uuid: sessionUuid, muted: Boolean(participantOptions.muted) },
+        body: { session_uuid: sessionUuid, ...(audience ? { audience } : {}) },
       })
       .then((raw) => ({ roomId: raw.room_id, status: raw.status }))
   }
@@ -1067,7 +1074,7 @@ export class RoomsResource {
   addMember(
     roomId: RoomId,
     sessionUuid: SessionUuid,
-    memberOptions: { muted?: boolean } = {},
+    memberOptions: AddParticipantOptions = {},
     request?: CommandOptions,
   ): Promise<{ roomId: RoomId; status: string }> {
     return this.addParticipant(roomId, sessionUuid, memberOptions, request)
@@ -1098,20 +1105,48 @@ export class RoomsResource {
     return this.removeParticipant(roomId, sessionUuid, options)
   }
 
-  mute(sessionUuid: SessionUuid, options?: CommandOptions) {
-    return this.t.request<any>(
-      'POST',
-      this.t.appPath(`/sessions/${encodeURIComponent(sessionUuid)}/room/mute`),
-      cmd(options),
-    )
+  /**
+   * Replace who hears a participant. Addressed to the session, not the room.
+   *
+   * Answers `202` with `status: 'in_progress'` and the room; the change is
+   * confirmed by `room.participant.audience_changed`, or for a whisper possibly
+   * by `room.participant.audience_change_failed`. Requests apply in the order
+   * they are accepted, so the last one wins. Asking for the audience already in
+   * effect is accepted and emits **no** event, so do not wait for one
+   * unconditionally. `409` only while the participant is still joining.
+   *
+   * Replaced `room/mute` and `room/unmute` on 2026-11-04; the rate-limit group
+   * is now `room/audience`, 15 burst and 10 per second.
+   */
+  setAudience(
+    sessionUuid: SessionUuid,
+    audience: RoomAudience,
+    options?: CommandOptions,
+  ): Promise<{ roomId: RoomId; status: string }> {
+    assertAudience(audience, sessionUuid)
+    return this.t
+      .request<any>('PUT', this.t.appPath(`/sessions/${encodeURIComponent(sessionUuid)}/room/audience`), {
+        ...cmd(options),
+        body: audience,
+      })
+      .then((raw) => ({ roomId: raw.room_id, status: raw.status }))
   }
 
+  /**
+   * @deprecated The platform removed `room/mute` on 2026-11-04. This now sets
+   * the audience to `nobody`, which is what muting meant. Use
+   * {@link RoomsResource.setAudience}.
+   */
+  mute(sessionUuid: SessionUuid, options?: CommandOptions) {
+    return this.setAudience(sessionUuid, { type: 'nobody' }, options)
+  }
+
+  /**
+   * @deprecated The platform removed `room/unmute` on 2026-11-04. This now sets
+   * the audience to `everyone`. Use {@link RoomsResource.setAudience}.
+   */
   unmute(sessionUuid: SessionUuid, options?: CommandOptions) {
-    return this.t.request<any>(
-      'POST',
-      this.t.appPath(`/sessions/${encodeURIComponent(sessionUuid)}/room/unmute`),
-      cmd(options),
-    )
+    return this.setAudience(sessionUuid, { type: 'everyone' }, options)
   }
 
   /**
@@ -1276,6 +1311,70 @@ export class RoomsResource {
       )
       .then(toAck)
   }
+}
+
+/** Options for adding a participant. */
+export interface AddParticipantOptions {
+  /** Who hears the participant. Omit for the whole room, the platform's default. */
+  audience?: RoomAudience
+  /**
+   * `true` is `audience: {type: 'nobody'}`, `false` is `{type: 'everyone'}`.
+   * Sending `muted` itself has been refused since 2026-11-04, so it is
+   * translated rather than passed on.
+   *
+   * @deprecated Use `audience`.
+   */
+  muted?: boolean
+}
+
+function audienceFromOptions(options: AddParticipantOptions): RoomAudience | undefined {
+  if (options.audience && options.muted !== undefined) {
+    throw new TypeError('addParticipant(): pass audience or the deprecated muted, not both')
+  }
+  if (options.audience) return options.audience
+  if (options.muted === undefined) return undefined
+  return { type: options.muted ? 'nobody' : 'everyone' }
+}
+
+/**
+ * Refuses an audience the platform refuses, naming the rule.
+ *
+ * The platform answers each of these with `400 invalid_request`. They are
+ * checked here because a whisper list is usually assembled at runtime, and the
+ * reason is worth more than the status. A listed Session that is not in the
+ * room is deliberately not checked: the platform accepts it and drops it.
+ */
+function assertAudience(audience: RoomAudience, sessionUuid: SessionUuid): void {
+  if (audience.type === 'everyone' || audience.type === 'nobody') return
+  if (audience.type !== 'participants') {
+    throw new TypeError(
+      `Audience type must be everyone, nobody or participants, received ${String((audience as { type?: unknown }).type)}`,
+    )
+  }
+  const list = audience.participants ?? []
+  if (list.length === 0) {
+    throw new TypeError('A participants audience must list at least one participant; use nobody for silence')
+  }
+  const seen = new Set<string>()
+  for (const recipient of list) {
+    if (recipient.uuid === sessionUuid) {
+      throw new TypeError('A participants audience cannot list the participant itself')
+    }
+    if (seen.has(recipient.uuid)) {
+      throw new TypeError(`A participants audience lists ${recipient.uuid} twice`)
+    }
+    seen.add(recipient.uuid)
+    const volume = recipient.volume
+    if (volume !== undefined && (!Number.isInteger(volume) || volume < 1 || volume > 9)) {
+      throw new TypeError(`A whisper volume must be an integer between 1 and 9, received ${String(volume)}`)
+    }
+  }
+}
+
+function toRoomParticipant(raw: any): RoomParticipant {
+  // A participant listed before 2026-11-04 only had `muted`; read either.
+  const audience: RoomAudience = raw.audience ?? { type: raw.muted ? 'nobody' : 'everyone' }
+  return { uuid: raw.uuid, audience, muted: audience.type !== 'everyone' }
 }
 
 /**

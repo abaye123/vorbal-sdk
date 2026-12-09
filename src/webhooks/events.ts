@@ -11,6 +11,7 @@ import type {
   PaymentCurrency,
   PaymentProvider,
   RecordingUuid,
+  RoomAudience,
   RoomId,
   SessionType,
   SessionUuid,
@@ -370,12 +371,55 @@ export interface RoomParticipantLeftEvent extends EventBase {
   reason: string
 }
 
+/**
+ * A participant's audience changed and is in effect.
+ *
+ * Fires for a `room/audience` change, for a `participants` audience requested
+ * at join once it takes effect, when a recipient's `volume` changes, and when
+ * a listed participant leaves and drops out of the list. A request for the
+ * audience already in effect emits nothing. Added 2026-11-04, replacing
+ * `room.participant.muted` and `room.participant.unmuted`.
+ */
+export interface RoomParticipantAudienceChangedEvent extends EventBase {
+  event: 'room.participant.audience_changed'
+  roomId: RoomId
+  sessionUuid: SessionUuid
+  /** The complete new audience, without any listed Session that was dropped. */
+  audience: RoomAudience
+}
+
+/**
+ * A `participants` audience could not be put fully in effect
+ * (`execution_failed`), or a listed participant stopped hearing it later
+ * (`audience_lost`). A failure never makes the participant audible to the whole
+ * room. Added 2026-11-05.
+ */
+export interface RoomParticipantAudienceChangeFailedEvent extends EventBase {
+  event: 'room.participant.audience_change_failed'
+  roomId: RoomId
+  sessionUuid: SessionUuid
+  reason: 'execution_failed' | 'audience_lost' | (string & {})
+  /** The audience actually in effect. */
+  audience: RoomAudience
+  /** The listed participants that do not hear the participant. */
+  failedParticipants: SessionUuid[]
+}
+
+/**
+ * @deprecated Retired on 2026-11-04 for {@link RoomParticipantAudienceChangedEvent}
+ * with `audience.type === 'nobody'`. Kept so a late retry still parses; it is
+ * not aliased, because the new event also reports unmuting and whispers.
+ */
 export interface RoomParticipantMutedEvent extends EventBase {
   event: 'room.participant.muted'
   roomId: RoomId
   sessionUuid: SessionUuid
 }
 
+/**
+ * @deprecated Retired on 2026-11-04 for {@link RoomParticipantAudienceChangedEvent}
+ * with `audience.type === 'everyone'`.
+ */
 export interface RoomParticipantUnmutedEvent extends EventBase {
   event: 'room.participant.unmuted'
   roomId: RoomId
@@ -850,6 +894,8 @@ export type VoiceEvent =
   | RoomDeletedEvent
   | RoomParticipantJoinedEvent
   | RoomParticipantLeftEvent
+  | RoomParticipantAudienceChangedEvent
+  | RoomParticipantAudienceChangeFailedEvent
   | RoomParticipantMutedEvent
   | RoomParticipantUnmutedEvent
   | RoomParticipantVolumeChangedEvent
@@ -930,8 +976,8 @@ export const PLATFORM_EVENT_NAMES = [
   'room.deleted',
   'room.participant.joined',
   'room.participant.left',
-  'room.participant.muted',
-  'room.participant.unmuted',
+  'room.participant.audience_changed',
+  'room.participant.audience_change_failed',
   'room.participant.volume_changed',
   'room.participant.volume_change_failed',
   'room.participant.voice_activity_changed',
@@ -986,6 +1032,8 @@ export const KNOWN_EVENT_NAMES = [
   // point at, but a retry already in flight should still arrive typed.
   'message.queued',
   'websocket.connected',
+  'room.participant.muted',
+  'room.participant.unmuted',
   ...(Object.keys(DEPRECATED_EVENT_ALIASES) as (keyof typeof DEPRECATED_EVENT_ALIASES)[]),
 ] as const satisfies readonly VoiceEventName[]
 
