@@ -13,8 +13,23 @@ patch here.
 ## [0.5.0] - 2026-12-09
 
 Follows the platform from 2026-11-04 to 2026-12-08, and adds the Management API.
-**Nothing in this release was verified against the live API**: every claim
-comes from the platform changelog and the split OpenAPI documents of
+**Only routing and authentication were verified live** on 2026-12-09, with a
+key the gateway no longer accepts. The gateway answers a path it does not know
+with `404` even then, and checks the `Authorization` format before the key, so
+that much could be confirmed:
+
+- *Verified:* every one of the 62 Voice API and 58 Management API operations
+  the library calls exists on `api.vorbal.io` (no `404` and no `405`).
+- *Verified:* under `/v1/apps/{app_uuid}` the gateway expects `Bearer <api_key>`
+  and refuses the pair with `400 invalid_authorization_header`; the old paths
+  still expect `Bearer <app_uuid>:<api_key>`. Both styles of this client send
+  what their paths expect.
+- *Verified:* the old `POST` of participant audience and volume answers `405`;
+  `PUT` and `PATCH` are routed.
+- *Verified:* Management API errors carry `support_id`.
+
+Request bodies, responses and events are **not** verified: every claim about
+them comes from the platform changelog and the split OpenAPI documents of
 2026-12-09. `pathStyle: 'legacy'` is the escape hatch if the new paths
 misbehave.
 
