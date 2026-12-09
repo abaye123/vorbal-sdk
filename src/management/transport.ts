@@ -136,6 +136,18 @@ export interface ManagementRequestOptions {
   maxRetries?: number
 }
 
+/** Per-call options accepted by every method. */
+export interface CallOptions {
+  timeoutMs?: number
+  maxRetries?: number
+}
+
+/** Per-call options of a `POST`, which carries an `Idempotency-Key`. */
+export interface PostOptions extends CallOptions {
+  /** See {@link ManagementRequestOptions.idempotencyKey}. Generated when omitted. */
+  idempotencyKey?: string | null
+}
+
 /** One page of a list. */
 export interface Page<T> {
   items: T[]
