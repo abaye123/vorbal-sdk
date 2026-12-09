@@ -439,10 +439,27 @@ export type RoomPlaybackVolume = number
  */
 export type VolumeDirection = 'from_participant' | 'to_participant' | 'both'
 
+/**
+ * How quickly a room reports participants starting and stopping talking.
+ *
+ * Unlike a recording's {@link VoiceActivityConfig} there is no sensitivity: a
+ * room tunes timing only.
+ */
+export interface RoomVoiceActivityConfig {
+  /** Continuous speech before `talking: true`. 20 to 5000 ms, default 200. */
+  speechDurationMs: number
+  /** Continuous silence before `talking: false`. 20 ms to an hour, default 300. */
+  silenceDurationMs: number
+}
+
 export interface RoomSummary {
   roomId: RoomId
   participantCount: number
   createdAt: Timestamp
+  /** Whether the room reports voice activity. Listed since 2026-11-05. */
+  voiceActivityEvents: boolean
+  /** The effective timing while voice activity is on, otherwise null. */
+  voiceActivityConfig: RoomVoiceActivityConfig | null
 }
 
 /** Options accepted when a room is created. */
@@ -453,6 +470,12 @@ export interface CreateRoomOptions {
    * created without it never reports voice activity. Added 2026-08-30.
    */
   voiceActivityEvents?: boolean
+  /**
+   * How quickly voice activity reacts. Only valid with `voiceActivityEvents`,
+   * otherwise the platform answers `400`; omitted, the defaults apply. Fixed
+   * at creation, like the flag. Added 2026-11-05.
+   */
+  voiceActivity?: RoomVoiceActivityConfig
 }
 
 export interface RoomStatus extends RoomSummary {
@@ -465,8 +488,6 @@ export interface RoomStatus extends RoomSummary {
    * volume explicitly if it matters before the first playback.
    */
   playbackVolume: RoomPlaybackVolume
-  /** Whether the room was created with voice activity events enabled. */
-  voiceActivityEvents: boolean
 }
 
 /**

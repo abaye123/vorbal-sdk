@@ -191,3 +191,39 @@ describe('participant status (2026-11-24)', () => {
     expect((await client.rooms.getParticipant('room-1', 'sess-1')).status).toBeNull()
   })
 })
+
+describe('room voice activity timing (2026-11-05)', () => {
+  it('sends the timing with the flag and reads back the effective values', async () => {
+    const { client, calls } = capturing({
+      room_id: 'room-1',
+      voice_activity_events: true,
+      voice_activity_config: { speech_duration_ms: 150, silence_duration_ms: 400 },
+    })
+    const room = await client.rooms.create({
+      voiceActivityEvents: true,
+      voiceActivity: { speechDurationMs: 150, silenceDurationMs: 400 },
+    })
+
+    expect(calls[0]!.body).toEqual({
+      voice_activity_events: true,
+      voice_activity_config: { speech_duration_ms: 150, silence_duration_ms: 400 },
+    })
+    expect(room.voiceActivityConfig).toEqual({ speechDurationMs: 150, silenceDurationMs: 400 })
+  })
+
+  it('refuses timing without the flag, which the platform answers with 400', async () => {
+    const { client } = capturing()
+    await expect(
+      client.rooms.create({ voiceActivity: { speechDurationMs: 150, silenceDurationMs: 400 } }),
+    ).rejects.toThrow(/requires voiceActivityEvents/)
+  })
+
+  it('lists each room with its voice activity settings', async () => {
+    const { client } = capturing({
+      has_more: false,
+      rooms: [{ room_id: 'r', participant_count: 0, created_at: 't', voice_activity_events: false }],
+    })
+    const { rooms } = await client.rooms.list()
+    expect(rooms[0]).toMatchObject({ voiceActivityEvents: false, voiceActivityConfig: null })
+  })
+})

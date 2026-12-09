@@ -35,6 +35,7 @@ import type {
   RoomPlaybackVolume,
   RoomStatus,
   RoomSummary,
+  RoomVoiceActivityConfig,
   SendMessageOptions,
   SessionDetails,
   SessionRecording,
@@ -965,11 +966,7 @@ export class RoomsResource {
   async list(): Promise<{ rooms: RoomSummary[]; hasMore: boolean }> {
     const raw = await this.t.request<any>('GET', this.t.appPath('/rooms'))
     return {
-      rooms: (raw.rooms ?? []).map((r: any) => ({
-        roomId: r.room_id,
-        participantCount: r.participant_count,
-        createdAt: r.created_at,
-      })),
+      rooms: (raw.rooms ?? []).map(toRoomSummary),
       hasMore: Boolean(raw.has_more),
     }
   }
@@ -986,25 +983,38 @@ export class RoomsResource {
   async create(
     roomOptions: CreateRoomOptions = {},
     options?: CommandOptions,
-  ): Promise<{ roomId: RoomId; voiceActivityEvents: boolean }> {
-    const raw = await this.t.request<any>('POST', this.t.appPath('/rooms'), {
-      ...cmd(options),
-      body: roomOptions.voiceActivityEvents ? { voice_activity_events: true } : {},
-    })
-    return { roomId: raw.room_id, voiceActivityEvents: Boolean(raw.voice_activity_events) }
+  ): Promise<{
+    roomId: RoomId
+    voiceActivityEvents: boolean
+    voiceActivityConfig: RoomVoiceActivityConfig | null
+  }> {
+    if (roomOptions.voiceActivity && !roomOptions.voiceActivityEvents) {
+      throw new TypeError('create(): voiceActivity requires voiceActivityEvents to be true')
+    }
+    const body: Record<string, unknown> = {}
+    if (roomOptions.voiceActivityEvents) body.voice_activity_events = true
+    if (roomOptions.voiceActivity) {
+      body.voice_activity_config = {
+        speech_duration_ms: roomOptions.voiceActivity.speechDurationMs,
+        silence_duration_ms: roomOptions.voiceActivity.silenceDurationMs,
+      }
+    }
+    const raw = await this.t.request<any>('POST', this.t.appPath('/rooms'), { ...cmd(options), body })
+    return {
+      roomId: raw.room_id,
+      voiceActivityEvents: Boolean(raw.voice_activity_events),
+      voiceActivityConfig: toRoomVoiceActivityConfig(raw.voice_activity_config),
+    }
   }
 
   async get(roomId: RoomId): Promise<RoomStatus> {
     const raw = await this.t.request<any>('GET', this.t.appPath(`/rooms/${encodeURIComponent(roomId)}`))
     return {
-      roomId: raw.room_id,
-      participantCount: raw.participant_count,
-      createdAt: raw.created_at,
+      ...toRoomSummary(raw),
       playbackStatus: raw.playback_status,
       playbackUrls: raw.playback_urls ?? [],
       playbackOperationUuid: raw.playback_operation_uuid,
       playbackVolume: raw.playback_volume,
-      voiceActivityEvents: Boolean(raw.voice_activity_events),
     }
   }
 
@@ -1374,6 +1384,21 @@ function assertAudience(audience: RoomAudience, sessionUuid: SessionUuid): void 
       throw new TypeError(`A whisper volume must be an integer between 1 and 9, received ${String(volume)}`)
     }
   }
+}
+
+function toRoomSummary(raw: any): RoomSummary {
+  return {
+    roomId: raw.room_id,
+    participantCount: raw.participant_count,
+    createdAt: raw.created_at,
+    voiceActivityEvents: Boolean(raw.voice_activity_events),
+    voiceActivityConfig: toRoomVoiceActivityConfig(raw.voice_activity_config),
+  }
+}
+
+function toRoomVoiceActivityConfig(raw: any): RoomVoiceActivityConfig | null {
+  if (!raw) return null
+  return { speechDurationMs: raw.speech_duration_ms, silenceDurationMs: raw.silence_duration_ms }
 }
 
 function toRoomParticipant(raw: any): RoomParticipant {
