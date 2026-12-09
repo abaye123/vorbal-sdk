@@ -55,6 +55,7 @@ export {
   VoiceConflictError,
   VoiceRoomFullError,
   VoiceRoomNotEmptyError,
+  VoiceUsageNotAvailableError,
   VoiceRecordingLimitError,
   VoiceRequestInProgressError,
   VoiceValidationError,

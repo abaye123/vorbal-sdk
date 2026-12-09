@@ -151,6 +151,7 @@ async function exerciseEveryMethod(): Promise<Set<string>> {
   await messages.list()
   await messages.get(MESSAGE)
   await voice.files.upload(new Uint8Array([37, 80, 68, 70]))
+  await voice.sessions.usage(UUID)
   await voice.clientTokens.create({ identity: 'agent-1' })
   await voice.clientTokens.list()
   await voice.clientTokens.get('ct_1')
@@ -232,32 +233,12 @@ const WITHDRAWN_FROM_THE_CONTRACT: Record<string, string> = Object.fromEntries(
   ].map((op) => [op, 'Undocumented removal on or before 2026-08-25; 404 on the live API']),
 )
 
-/**
- * Endpoints the platform added since 0.4.0 that this branch has not wrapped yet.
- *
- * Temporary, and meant to shrink to nothing: each change that wraps one removes
- * its entry here, so the suite stays green at every step and the list says what
- * is left. It must be empty, and then deleted, before a release.
- */
-const NOT_YET_WRAPPED: Record<string, string> = {
-  'GET /v1/apps/{app_uuid}/sessions/{uuid}/usage': 'Session usage, 2026-11-14',
-}
-
-/**
- * Routes this client still calls that the platform removed since 0.4.0.
- *
- * Temporary in the same way as {@link NOT_YET_WRAPPED}: each change that
- * follows a removal deletes its entry, and the list goes before a release.
- */
-const REMOVED_BUT_STILL_CALLED: Record<string, string> = {}
-
 describe('API coverage', () => {
   it('reaches every endpoint in the contract that it claims to support', async () => {
     const reached = await exerciseEveryMethod()
     const uncovered = Object.keys(snapshot.operations)
       .filter((op) => !reached.has(op))
       .filter((op) => !(op in INTENTIONALLY_UNWRAPPED))
-      .filter((op) => !(op in NOT_YET_WRAPPED))
 
     expect(uncovered).toEqual([])
   })
@@ -267,7 +248,6 @@ describe('API coverage', () => {
     const unknown = [...reached]
       .filter((op) => !(op in snapshot.operations))
       .filter((op) => !(op in WITHDRAWN_FROM_THE_CONTRACT))
-      .filter((op) => !(op in REMOVED_BUT_STILL_CALLED))
 
     // A path the platform does not define means a typo or a stale route.
     expect(unknown).toEqual([])

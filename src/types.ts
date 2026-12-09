@@ -98,6 +98,35 @@ export interface SessionSummary {
   createdAt: Timestamp
 }
 
+/**
+ * What an ended session measured and whether it is billed. Since 2026-11-14.
+ *
+ * The authoritative duration of a call, for when its `session.ended` was
+ * missed: read it rather than estimating.
+ */
+export interface SessionUsage {
+  sessionUuid: SessionUuid
+  direction: 'inbound' | 'outbound' | 'websocket' | (string & {})
+  /** What the session connected to, since 2026-11-18. */
+  leg: 'phone' | 'webrtc' | 'sip' | 'websocket' | (string & {})
+  outcome: 'answered' | 'no_answer' | 'busy' | 'canceled' | 'failed' | (string & {})
+  createdAt: Timestamp
+  answeredAt: Timestamp | null
+  endedAt: Timestamp
+  setupMs: number
+  /** Null when unanswered. */
+  connectedMs: number | null
+  /**
+   * What counted toward the monthly call minutes. Null when unanswered, and `0`
+   * for an answered outbound phone call since 2026-11-30, because outbound
+   * minutes alone bill those.
+   */
+  usageMs: number | null
+  billable: boolean
+  /** Why `billable` is false, when it is. */
+  notBillableReason?: 'platform_failure' | 'incomplete_evidence' | (string & {})
+}
+
 export interface SessionDetails extends SessionSummary {
   /**
    * The same value as {@link SessionSummary.state}.

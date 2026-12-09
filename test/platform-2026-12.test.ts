@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { EventRouter, VoiceClient, VoiceRoomNotEmptyError } from '../src/index.js'
+import {
+  EventRouter,
+  VoiceClient,
+  VoiceNotFoundError,
+  VoiceRoomNotEmptyError,
+  VoiceUsageNotAvailableError,
+  errorFromResponse,
+} from '../src/index.js'
 import { normaliseEvent } from '../src/webhooks/normalise.js'
 
 /**
@@ -808,5 +815,47 @@ describe('browser calling (2026-11-05 to 2026-12-06)', () => {
       null,
     )
     expect(created).toMatchObject({ type: 'webrtc', identity: 'agent-1' })
+  })
+})
+
+describe('session usage (2026-11-14)', () => {
+  it('reads what an ended session measured', async () => {
+    const { client, calls } = capturing({
+      session_uuid: 'sess-1',
+      direction: 'outbound',
+      leg: 'phone',
+      outcome: 'answered',
+      created_at: 'a',
+      answered_at: 'b',
+      ended_at: 'c',
+      setup_ms: 1200,
+      connected_ms: 60_000,
+      usage_ms: 0,
+      billable: true,
+    })
+    const usage = await client.sessions.usage('sess-1')
+
+    expect(calls[0]).toMatchObject({ method: 'GET', path: `${APP}/sessions/sess-1/usage` })
+    // 0, not null: an answered outbound call is billed in outbound minutes only.
+    expect(usage).toMatchObject({
+      leg: 'phone',
+      outcome: 'answered',
+      connectedMs: 60_000,
+      usageMs: 0,
+      billable: true,
+    })
+    expect(usage).not.toHaveProperty('notBillableReason')
+  })
+
+  it('reports usage not yet recorded as a retryable not-found', () => {
+    const error = errorFromResponse({
+      method: 'GET',
+      path: '/v1/apps/app_test/sessions/sess-1/usage',
+      status: 404,
+      body: { code: 'usage_not_available', message: 'Usage is not available yet' },
+    })
+    expect(error).toBeInstanceOf(VoiceUsageNotAvailableError)
+    expect(error).toBeInstanceOf(VoiceNotFoundError)
+    expect(error.retryable).toBe(true)
   })
 })

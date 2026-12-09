@@ -45,6 +45,7 @@ import type {
   SendMessageOptions,
   UploadedFile,
   SessionDetails,
+  SessionUsage,
   SessionRecording,
   SessionSummary,
   SessionUuid,
@@ -145,6 +146,34 @@ export class SessionsResource {
     }
 
     return { sessions, unaddressable, hasMore: Boolean(raw.has_more) }
+  }
+
+  /**
+   * The measured usage of an ended session. Since 2026-11-14.
+   *
+   * Recorded after the session ends, usually within a minute; until then this
+   * throws {@link VoiceUsageNotAvailableError}, which is retryable. Retry with
+   * backoff rather than reading its absence as zero.
+   */
+  async usage(uuid: SessionUuid): Promise<SessionUsage> {
+    const raw = await this.t.request<any>(
+      'GET',
+      this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/usage`),
+    )
+    return {
+      sessionUuid: raw.session_uuid,
+      direction: raw.direction,
+      leg: raw.leg,
+      outcome: raw.outcome,
+      createdAt: raw.created_at,
+      answeredAt: raw.answered_at ?? null,
+      endedAt: raw.ended_at,
+      setupMs: raw.setup_ms,
+      connectedMs: raw.connected_ms ?? null,
+      usageMs: raw.usage_ms ?? null,
+      billable: Boolean(raw.billable),
+      ...(raw.not_billable_reason !== undefined ? { notBillableReason: raw.not_billable_reason } : {}),
+    }
   }
 
   async get(uuid: SessionUuid): Promise<SessionDetails> {
