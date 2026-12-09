@@ -504,7 +504,13 @@ export interface WebsocketDisconnectedEvent extends EventBase {
  * one, and keep any handling of `error` you already have.
  */
 export type WebsocketFailureReason =
-  /** The session's own codec cannot be carried in the profile you asked for. */
+  /**
+   * The session's own codec cannot be carried in the profile you asked for.
+   *
+   * @deprecated Not sent since 2026-08-21, and removed from the documented
+   * values on 2026-11-09. A platform-side reason, an unusable media format
+   * included, is now `connection_precondition_failed`.
+   */
   | 'session_codec_unsupported'
   /** The host did not resolve, or nothing accepted a connection. */
   | 'destination_unreachable'
@@ -545,8 +551,12 @@ export interface WebsocketAudioCompletedEvent extends EventBase {
   event: 'websocket.audio_playback_completed'
   sessionUuid: SessionUuid
   operationUuid?: OperationId
-  /** Zero when unavailable. */
-  playedMs: number
+  /**
+   * @deprecated Removed on 2026-11-09, and absent from new deliveries. It was a
+   * running total since the Session started, not the audio played before this
+   * event, so it never meant what its name suggested.
+   */
+  playedMs?: number
 }
 
 /*
