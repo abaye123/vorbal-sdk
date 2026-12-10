@@ -22,7 +22,7 @@ Operation-UUID: 9c4b...             <- מזהה הקורלציה שלך
 ואז, כעבור זמן מה, בנקודת הקצה של הוובהוקים שלך:
 
 ```json
-{ "event": "session.answered", "session_uuid": "...", "operation_uuid": "9c4b..." }
+{ "event": "session.established", "session_uuid": "...", "operation_uuid": "9c4b..." }
 ```
 
 ה-`202` אומר שהשער אימת את הבקשה והכניס את העבודה לתור. בין הרגע הזה לבין
@@ -44,7 +44,7 @@ Operation-UUID: 9c4b...             <- מזהה הקורלציה שלך
 - **זו כותרת בקשה, לא שדה בגוף.** זה השתנה ב-19.8.2026. שליחת `operation_uuid`
   בגוף נכשלת כעת עם `400 Invalid request body` יבש שלא מציין איזה שדה אשם.
 
-לא כל אירוע נושא אותו. `session.answered` ו-`session.ended` מתארים את השיחה ולא
+לא כל אירוע נושא אותו. `session.established` ו-`session.ended` מתארים את השיחה ולא
 פקודה מסוימת, ולכן הם מקושרים לפי ה-UUID של השיחה. הראוטר מטפל בשני המקרים.
 
 ---

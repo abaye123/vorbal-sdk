@@ -138,12 +138,55 @@ describe('idempotency', () => {
   })
 })
 
-describe('auth header', () => {
-  it('uses the documented Bearer <app_uuid>:<api_key> form', async () => {
+describe('auth header and path style', () => {
+  it('sends the key alone under /v1/apps/{app_uuid}, the 2026-12-05 scheme', async () => {
     const { client, calls } = clientThatCaptures({ sessions: [], has_more: false })
     await client.sessions.list()
 
-    expect(calls[0]!.headers['Authorization']).toBe('Bearer app_test:sk_test')
+    expect(new URL(calls[0]!.url).pathname).toBe('/v1/apps/app_test/sessions')
+    // The pair is refused under the new paths with 400 invalid_authorization_header.
+    expect(calls[0]!.headers['Authorization']).toBe('Bearer sk_test')
+  })
+
+  it('keeps the deprecated layout and the pair under pathStyle legacy', async () => {
+    const calls: Array<{ method: string; path: string; auth: string }> = []
+    const fakeFetch: typeof fetch = async (input, init) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>
+      calls.push({
+        method: init?.method ?? 'GET',
+        path: new URL(String(input)).pathname,
+        auth: headers['Authorization']!,
+      })
+      return new Response(JSON.stringify({ sessions: [], rooms: [], has_more: false }), { status: 200 })
+    }
+    const client = new VoiceClient({
+      appUuid: 'app_test',
+      apiKey: 'sk_test',
+      baseUrl: 'https://gateway.test',
+      pathStyle: 'legacy',
+      fetch: fakeFetch,
+    })
+    await client.sessions.list()
+    await client.rooms.list()
+    await client.app.get()
+
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      'GET /v1/sessions',
+      'GET /api/v1/rooms',
+      'GET /api/v1/app',
+    ])
+    expect(calls.every((c) => c.auth === 'Bearer app_test:sk_test')).toBe(true)
+  })
+
+  it('defaults to the vorbal.io host the platform moved to on 2026-11-30', () => {
+    const client = new VoiceClient({ appUuid: 'a', apiKey: 'b' })
+    expect(client.transport.baseUrl).toBe('https://api.vorbal.io')
+  })
+
+  it('refuses an unknown path style instead of guessing', () => {
+    expect(() => new VoiceClient({ appUuid: 'a', apiKey: 'b', pathStyle: 'v2' as never })).toThrow(
+      /pathStyle/,
+    )
   })
 })
 
@@ -500,8 +543,33 @@ describe('push playback', () => {
     expect(uploads[0]!.url).toBe('https://gateway.test/v1/media-streams/op-1/source')
     expect(uploads[0]!.method).toBe('POST')
     expect(uploads[0]!.headers['Content-Type']).toBe('application/octet-stream')
+    // A legacy target, so the legacy credential: the pair.
     expect(uploads[0]!.headers['Authorization']).toBe('Bearer app_test:sk_test')
     expect(uploads[0]!.body).toBeInstanceOf(Uint8Array)
+  })
+
+  it('sends the key alone to a target under /v1/apps/{app_uuid}', async () => {
+    const auth: string[] = []
+    const uploadFetch: typeof fetch = async (_input, init) => {
+      auth.push(((init?.headers ?? {}) as Record<string, string>)['Authorization']!)
+      return new Response(null, { status: 204 })
+    }
+    const { client } = clientThatCaptures({
+      ...pushResponse,
+      ingest: {
+        ...pushResponse.ingest,
+        url: 'https://gateway.test/v1/apps/app_test/media-streams/op-1/source',
+      },
+    })
+    await client.playback.pushAudio('sess-1', new Uint8Array([1]), {
+      mediaFormat: { encoding: 'pcm_s16le', sampleRate: 16000 },
+      credentials: { appUuid: 'app_test', apiKey: 'sk_test' },
+      fetch: uploadFetch,
+    })
+
+    // Since 2026-12-05 a push started under the new path returns a target under
+    // it too, and the pair is refused there.
+    expect(auth).toEqual(['Bearer sk_test'])
   })
 
   it('streams chunks without buffering them into one body', async () => {
@@ -636,7 +704,7 @@ describe('recordings are addressable resources', () => {
     const ack = await client.recording.start('sess-1')
 
     expect(calls[0]!.method).toBe('POST')
-    expect(calls[0]!.url).toBe('https://gateway.test/v1/sessions/sess-1/recordings')
+    expect(calls[0]!.url).toBe('https://gateway.test/v1/apps/app_test/sessions/sess-1/recordings')
     expect(ack.recordingUuid).toBe('rec_1')
   })
 
@@ -677,9 +745,9 @@ describe('recordings are addressable resources', () => {
 
     // The session-scoped paths were removed on 2026-08-30 and answer 404.
     expect(calls.map((c) => new URL(c.url).pathname)).toEqual([
-      '/v1/sessions/sess-1/recordings/rec_1/stop',
-      '/v1/sessions/sess-1/recordings/rec_1/mask',
-      '/v1/sessions/sess-1/recordings/rec_1/unmask',
+      '/v1/apps/app_test/sessions/sess-1/recordings/rec_1/stop',
+      '/v1/apps/app_test/sessions/sess-1/recordings/rec_1/mask',
+      '/v1/apps/app_test/sessions/sess-1/recordings/rec_1/unmask',
     ])
     expect(calls.every((c) => !c.url.includes('/recording/'))).toBe(true)
   })
@@ -712,7 +780,7 @@ describe('refusing a call before it is answered', () => {
     const { client, calls } = clientThatCaptures()
     await client.sessions.reject('sess-1', 'busy')
 
-    expect(new URL(calls[0]!.url).pathname).toBe('/v1/sessions/sess-1/reject')
+    expect(new URL(calls[0]!.url).pathname).toBe('/v1/apps/app_test/sessions/sess-1/reject')
     expect(calls[0]!.body).toEqual({ reason: 'busy' })
   })
 
@@ -720,7 +788,7 @@ describe('refusing a call before it is answered', () => {
     const { client, calls } = clientThatCaptures()
     await client.sessions.cancel('sess-1')
 
-    expect(new URL(calls[0]!.url).pathname).toBe('/v1/sessions/sess-1/cancel')
+    expect(new URL(calls[0]!.url).pathname).toBe('/v1/apps/app_test/sessions/sess-1/cancel')
     expect(calls[0]!.rawBody).toBeUndefined()
   })
 })
@@ -746,10 +814,10 @@ describe('the member to participant rename', () => {
      * changelog entry.
      */
     expect(calls.map((c) => `${c.method} ${new URL(c.url).pathname}`)).toEqual([
-      'GET /api/v1/rooms/room-1/participants',
-      'GET /api/v1/rooms/room-1/participants/sess-1',
-      'POST /api/v1/rooms/room-1/participants',
-      'DELETE /api/v1/rooms/room-1/participants/sess-1',
+      'GET /v1/apps/app_test/rooms/room-1/participants',
+      'GET /v1/apps/app_test/rooms/room-1/participants/sess-1',
+      'POST /v1/apps/app_test/rooms/room-1/participants',
+      'DELETE /v1/apps/app_test/rooms/room-1/participants/sess-1',
     ])
   })
 
@@ -835,7 +903,7 @@ describe('app configuration', () => {
     const app = new AppResource(client.transport)
     const config = await app.get()
 
-    expect(new URL(calls[0]!.url).pathname).toBe('/api/v1/app')
+    expect(new URL(calls[0]!.url).pathname).toBe('/v1/apps/app_test')
     expect(config).toEqual({
       appUuid: 'app_1',
       webhookUrl: 'https://x/hook',
@@ -843,6 +911,8 @@ describe('app configuration', () => {
       inboundPhoneNumbers: ['+972500000000'],
       outboundCallerIds: ['+972500000001'],
       smsIdentities: [],
+      faxNumbers: [],
+      inboundFaxNumbers: [],
       limits: {
         maxRooms: 10,
         maxParticipantsPerRoom: null,
@@ -861,7 +931,7 @@ describe('app configuration', () => {
     // `PUT /api/v1/app/webhook` is gone; this route is a PATCH and an omitted
     // field is left alone, so clearing has to be an explicit null.
     expect(calls[0]!.method).toBe('PATCH')
-    expect(new URL(calls[0]!.url).pathname).toBe('/api/v1/app')
+    expect(new URL(calls[0]!.url).pathname).toBe('/v1/apps/app_test')
     expect(calls[0]!.body).toEqual({ webhook_url: null })
   })
 })
@@ -991,8 +1061,8 @@ describe('card payments', () => {
     // Added 2026-09-07 and absent from the changelog. An active collection holds
     // the session's media controls, so being able to abandon one matters.
     expect(calls.map((c) => `${c.method} ${new URL(c.url).pathname}`)).toEqual([
-      'DELETE /v1/sessions/sess-1/payment/card/collect',
-      'DELETE /v1/sessions/sess-1/payment/cvv/collect',
+      'DELETE /v1/apps/app_test/sessions/sess-1/payment/card/collect',
+      'DELETE /v1/apps/app_test/sessions/sess-1/payment/cvv/collect',
     ])
     // The platform offers no Idempotency-Key on this route.
     expect(calls[0]!.headers['Idempotency-Key']).toBeUndefined()
@@ -1114,7 +1184,7 @@ describe('card payments', () => {
       terminators: ['#'],
     })
 
-    expect(new URL(calls[0]!.url).pathname).toBe('/v1/sessions/sess-1/payment/card/collect')
+    expect(new URL(calls[0]!.url).pathname).toBe('/v1/apps/app_test/sessions/sess-1/payment/card/collect')
     expect(calls[0]!.body).toEqual({
       first_digit_timeout_ms: 30_000,
       between_digits_timeout_ms: 5000,
@@ -1137,7 +1207,14 @@ describe('the event catalogue', () => {
      * them before sending digits - and an event the library does not know
      * arrives as an UnknownEvent that `waitFor` cannot be typed against.
      */
-    expect(PLATFORM_EVENT_NAMES).toHaveLength(41)
+    // 42 as of 2026-11-05: `session.answered` and `websocket.connected` left
+    // for `session.established`, with `session.reconnecting` and
+    // `session.reconnected` beside it. 45 with fax: `message.sending`,
+    // `message.progress` and `message.received`. 47 with browser clients'
+    // `client.online` and `client.offline`, the whole catalogue of 2026-12-09.
+    expect(PLATFORM_EVENT_NAMES).toHaveLength(47)
+    expect(PLATFORM_EVENT_NAMES).toContain('session.established')
+    expect(PLATFORM_EVENT_NAMES as readonly string[]).not.toContain('session.answered')
     expect(PLATFORM_EVENT_NAMES).toContain('playback.file.ended')
     expect(PLATFORM_EVENT_NAMES).toContain('room.playback.file.ended')
     expect(PLATFORM_EVENT_NAMES as readonly string[]).not.toContain('message.queued')
@@ -1158,7 +1235,8 @@ describe('the event catalogue', () => {
     // and a recording announces itself with `recording.became_available`.
     expect(PLATFORM_EVENT_NAMES.some((name) => name.startsWith('websocket_relay.'))).toBe(false)
     expect(PLATFORM_EVENT_NAMES as readonly string[]).not.toContain('recording.started')
-    expect(PLATFORM_EVENT_NAMES.filter((name) => name.startsWith('websocket.'))).toHaveLength(4)
+    // Three since `websocket.connected` became `session.established` on 2026-11-05.
+    expect(PLATFORM_EVENT_NAMES.filter((name) => name.startsWith('websocket.'))).toHaveLength(3)
   })
 
   it('still parses every pre-rename spelling, because deliveries are retried', () => {
@@ -1172,10 +1250,13 @@ describe('the event catalogue', () => {
       expect(KNOWN_EVENT_NAMES as readonly string[]).toContain(old)
     }
     expect(Object.keys(DEPRECATED_EVENT_ALIASES).filter((n) => n.startsWith('room.member.'))).toHaveLength(7)
-    // Plus one retired name, `message.queued`, which left the catalogue on
-    // 2026-09-22 with no successor to alias it to.
+    // Plus retired names with no alias: `message.queued`, which left the
+    // catalogue on 2026-09-22; `websocket.connected`, which is not aliased to
+    // `session.established` because that would wake it for phone calls; and
+    // the mute pair, which `audience_changed` replaced on 2026-11-04 with a
+    // payload that also reports unmuting and whispers.
     expect(KNOWN_EVENT_NAMES).toHaveLength(
-      PLATFORM_EVENT_NAMES.length + Object.keys(DEPRECATED_EVENT_ALIASES).length + 1,
+      PLATFORM_EVENT_NAMES.length + Object.keys(DEPRECATED_EVENT_ALIASES).length + 4,
     )
   })
 })

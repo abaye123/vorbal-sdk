@@ -12,7 +12,7 @@ export { EventRouter, MemoryDedupStore, VoiceCommandFailedError } from './router
 export type { EventTransport, DedupStore, WaitOptions, Listener } from './router.js'
 
 export { Transport } from './http.js'
-export type { TransportOptions, RequestOptions, RequestRecord } from './http.js'
+export type { TransportOptions, RequestOptions, RequestRecord, PathStyle } from './http.js'
 
 export {
   SessionsResource,
@@ -22,6 +22,8 @@ export {
   RoomsResource,
   RelayResource,
   MessagesResource,
+  FilesResource,
+  ClientTokensResource,
   PaymentsResource,
   AppResource,
   // The pre-2026-08-27 name for AppResource, kept so an application holding it
@@ -32,9 +34,12 @@ export {
 } from './resources.js'
 export { COLLECT_DEFAULTS, DEFAULT_KEY_DURATION_MS, RECORDING_DEFAULTS } from './resources.js'
 export type {
+  AddParticipantOptions,
   CommandOptions,
+  FileBody,
   IdempotentCommandOptions,
   ListSessionsResult,
+  MessagePage,
   PushAudioBody,
   PushAudioOptions,
   PushCredentials,
@@ -49,6 +54,8 @@ export {
   VoiceRouteNotFoundError,
   VoiceConflictError,
   VoiceRoomFullError,
+  VoiceRoomNotEmptyError,
+  VoiceUsageNotAvailableError,
   VoiceRecordingLimitError,
   VoiceRequestInProgressError,
   VoiceValidationError,
@@ -102,7 +109,13 @@ export type {
 export type {
   DigitsCollectedEvent,
   DtmfReceivedEvent,
+  ClientOfflineEvent,
+  ClientOfflineReason,
+  ClientOnlineEvent,
   MessageDeliveryStatusEvent,
+  MessageProgressEvent,
+  MessageReceivedEvent,
+  MessageSendingEvent,
   MessageQueuedEvent,
   MessageSentEvent,
   PaymentCardCollectedEvent,
@@ -110,6 +123,7 @@ export type {
   PaymentChargeCompletedEvent,
   PaymentCvvCollectedEvent,
   PaymentCvvCollectionStartedEvent,
+  PlaybackError,
   PlaybackFailedEvent,
   PlaybackFileEndedEvent,
   PlaybackStartedEvent,
@@ -132,6 +146,8 @@ export type {
   RoomMemberVoiceActivityEvent,
   RoomMemberVolumeChangeFailedEvent,
   RoomMemberVolumeChangedEvent,
+  RoomParticipantAudienceChangedEvent,
+  RoomParticipantAudienceChangeFailedEvent,
   RoomParticipantJoinedEvent,
   RoomParticipantLeftEvent,
   RoomParticipantMutedEvent,
@@ -146,9 +162,13 @@ export type {
   SessionCreatedEvent,
   SessionEarlyMediaStartedEvent,
   SessionEndedEvent,
+  SessionEstablishedEvent,
+  SessionReconnectedEvent,
+  SessionReconnectingEvent,
   SessionHeldEvent,
   SessionResumedEvent,
   SessionRingingStartedEvent,
+  StreamFailureReason,
   UnknownEvent,
   WebsocketAudioCompletedEvent,
   WebsocketConnectedEvent,

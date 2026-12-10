@@ -5,6 +5,8 @@ import {
   AppResource,
   DtmfResource,
   MessagesResource,
+  FilesResource,
+  ClientTokensResource,
   PaymentsResource,
   PlaybackResource,
   RecordingResource,
@@ -36,7 +38,7 @@ export interface VoiceClientOptions extends TransportOptions {
  *
  * const events = new EventRouter()
  * const voice  = new VoiceClient({ appUuid, apiKey, events })
- * await voice.call(uuid).answer()                   // waits for session.answered
+ * await voice.call(uuid).answer()                   // waits for session.established
  * ```
  */
 export class VoiceClient {
@@ -48,6 +50,8 @@ export class VoiceClient {
   readonly rooms: RoomsResource
   readonly relay: RelayResource
   readonly messages: MessagesResource
+  readonly files: FilesResource
+  readonly clientTokens: ClientTokensResource
   readonly payments: PaymentsResource
   /**
    * The application's own configuration: webhook URL, blocked events, the
@@ -71,6 +75,8 @@ export class VoiceClient {
     this.rooms = new RoomsResource(this.transport)
     this.relay = new RelayResource(this.transport)
     this.messages = new MessagesResource(this.transport)
+    this.files = new FilesResource(this.transport)
+    this.clientTokens = new ClientTokensResource(this.transport)
     this.payments = new PaymentsResource(this.transport)
     this.app = new AppResource(this.transport)
     this.webhookConfig = this.app
@@ -105,14 +111,7 @@ export class VoiceClient {
    */
   async reconcile(): Promise<SessionSummary[]> {
     const active: SessionSummary[] = []
-    for (const state of [
-      'answered',
-      'connected',
-      'reconnecting',
-      'ringing',
-      'early_media',
-      'connecting',
-    ] as const) {
+    for (const state of ['established', 'reconnecting', 'ringing', 'early_media', 'connecting'] as const) {
       const { sessions } = await this.sessions.list({ state })
       active.push(...sessions)
     }

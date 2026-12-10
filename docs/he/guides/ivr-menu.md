@@ -65,7 +65,8 @@ await call.answer()
 await call.play([audio('welcome')])
 ```
 
-`answer()` מסתיים על `session.answered`, שהוא SIP 200 OK אמיתי. השמעה לפני זה
+`answer()` מסתיים על `session.established` (שנקרא `session.answered` עד
+5.11.2026), שהוא SIP 200 OK אמיתי. השמעה לפני זה
 מושמעת לשיחה שעדיין מצלצלת, והמחייג לא שומע כלום.
 
 זה כל הטיעון בעד שכבה 2 בשורה אחת. המקבילה בשכבה 1 היא `sessions.answer()`
@@ -191,7 +192,7 @@ const { sessionUuid: agentSession } = await voice.sessions.dial({
 try {
   await events.waitFor({
     sessionUuid: agentSession,
-    resolveOn: ['session.answered'],
+    resolveOn: ['session.established'],
     rejectOn: ['session.ended'],
     timeoutMs: 45_000,
   }).promise

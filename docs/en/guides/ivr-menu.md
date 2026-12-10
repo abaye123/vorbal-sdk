@@ -67,7 +67,8 @@ await call.answer()
 await call.play([audio('welcome')])
 ```
 
-`answer()` resolves on `session.answered`, which is a real SIP 200 OK. Playing
+`answer()` resolves on `session.established` (named `session.answered` before
+2026-11-05), which is a real SIP 200 OK. Playing
 before that plays into a ringing call, and the caller hears nothing.
 
 This is the whole argument for layer 2 in one line. The layer 1 equivalent is
@@ -200,7 +201,7 @@ Then wait for the agent, with a fallback:
 try {
   await events.waitFor({
     sessionUuid: agentSession,
-    resolveOn: ['session.answered'],
+    resolveOn: ['session.established'],
     rejectOn: ['session.ended'],
     timeoutMs: 45_000,
   }).promise

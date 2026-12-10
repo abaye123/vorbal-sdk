@@ -33,14 +33,28 @@ export type MessageUuid = string
 // ----------------------------------------------------------------- sessions
 
 /**
- * Phone Sessions report `answered`. WebSocket Sessions have reported `connected`
- * in its place since 2026-11-03, and `reconnecting` during the up to 30 seconds
- * of automatic recovery after an unexpected loss of the connection.
+ * Where a Session is in its life.
+ *
+ * Since 2026-11-05 every type reports one `established` state: a phone or
+ * WebRTC call once it is answered, a standalone WebSocket Session once your
+ * server first accepts the connection. It replaced `answered` and `connected`,
+ * which are no longer reported or accepted as a list filter. It does not
+ * promise that audio is flowing. WebSocket Sessions report `reconnecting` during
+ * the up to 30 seconds of automatic recovery after an unexpected loss of the
+ * connection, and return to `established` if it succeeds.
  */
 export type SessionState =
-  'new' | 'connecting' | 'connected' | 'reconnecting' | 'ringing' | 'early_media' | 'answered' | 'ended'
+  'new' | 'connecting' | 'established' | 'reconnecting' | 'ringing' | 'early_media' | 'ended'
 
-export type SessionType = 'phone_in' | 'phone_out' | 'sip' | 'webrtc' | 'websocket' | 'unknown'
+/**
+ * What a Session is.
+ *
+ * `sip` was dropped on 2026-11-11: SIP devices cannot be registered, and a call
+ * by or to a connected client identity is `webrtc`. `unknown` means the origin
+ * could not be determined, for example for a Session ended after its records
+ * were removed.
+ */
+export type SessionType = 'phone_in' | 'phone_out' | 'webrtc' | 'websocket' | 'unknown'
 
 /**
  * Every hangup cause the platform documents, as a value, so an application can
@@ -79,7 +93,38 @@ export interface SessionSummary {
   type: SessionType
   callerId: E164 | null
   did: E164 | null
+  /** The browser client identity of a `webrtc` session, since 2026-11-05. */
+  identity?: string
   createdAt: Timestamp
+}
+
+/**
+ * What an ended session measured and whether it is billed. Since 2026-11-14.
+ *
+ * The authoritative duration of a call, for when its `session.ended` was
+ * missed: read it rather than estimating.
+ */
+export interface SessionUsage {
+  sessionUuid: SessionUuid
+  direction: 'inbound' | 'outbound' | 'websocket' | (string & {})
+  /** What the session connected to, since 2026-11-18. */
+  leg: 'phone' | 'webrtc' | 'sip' | 'websocket' | (string & {})
+  outcome: 'answered' | 'no_answer' | 'busy' | 'canceled' | 'failed' | (string & {})
+  createdAt: Timestamp
+  answeredAt: Timestamp | null
+  endedAt: Timestamp
+  setupMs: number
+  /** Null when unanswered. */
+  connectedMs: number | null
+  /**
+   * What counted toward the monthly call minutes. Null when unanswered, and `0`
+   * for an answered outbound phone call since 2026-11-30, because outbound
+   * minutes alone bill those.
+   */
+  usageMs: number | null
+  billable: boolean
+  /** Why `billable` is false, when it is. */
+  notBillableReason?: 'platform_failure' | 'incomplete_evidence' | (string & {})
 }
 
 export interface SessionDetails extends SessionSummary {
@@ -106,10 +151,7 @@ export interface ListSessionsQuery {
   createdBefore?: Timestamp
 }
 
-export interface DialOptions {
-  to: E164
-  /** Must be on the app's caller-ID allow-list, otherwise the dial is rejected with 403. */
-  from: E164
+interface DialTiming {
   /**
    * Measured from the moment the request is accepted, not from first ring.
    * Call setup consumes part of it, so the callee hears fewer rings than this.
@@ -117,23 +159,58 @@ export interface DialOptions {
   ringTimeoutSec: number
   /** Post-answer cap on total call length. */
   maxDurationSec: number
+}
+
+/** Call a phone number from one of your caller IDs. */
+export interface DialNumberOptions extends DialTiming {
+  to: E164
+  /** Must be on the app's caller-ID allow-list, otherwise the dial is rejected with 403. */
+  from: E164
   /**
-   * Pin the call to one outbound route instead of letting the platform pick
-   * the cheapest one with capacity. A pinned dial never falls back: if that
-   * route is saturated the dial fails with `529`.
+   * The pre-2026-11-22 way to forward a call showing the original caller.
+   * Translated: sent as `forwarded_session_uuid`, and `from` is then left off,
+   * because the platform refuses the two together.
    *
-   * Documented on 2026-10-21. **On 2026-10-26 the live gateway still rejected
-   * it** with `422 The "trunk_id" field is not allowed`, so it is only sent
-   * when you set it, and setting it today fails the dial.
-   */
-  trunkId?: string
-  /**
-   * Present the caller ID of a live inbound phone Session owned by the same
-   * application, for example to forward a call while showing the original
-   * caller. Same deployment status as {@link DialOptions.trunkId}.
+   * @deprecated Use {@link DialForwardOptions}.
    */
   callerIdSessionUuid?: SessionUuid
+  forwardedSessionUuid?: never
 }
+
+/**
+ * Forward a live inbound call to a number, showing the original caller.
+ *
+ * The caller ID comes from that inbound Session, so there is no `from`.
+ * Replaced `caller_id_session_uuid` plus `from` on 2026-11-22, and must be
+ * enabled for the application by support; until then the dial answers `403`.
+ */
+export interface DialForwardOptions extends DialTiming {
+  to: E164
+  /** A live inbound phone Session of the same application. */
+  forwardedSessionUuid: SessionUuid
+  from?: never
+}
+
+/**
+ * Ring a browser or SIP-over-WebSocket client by the identity it connected
+ * with. `409` when no device is connected as that identity or it already has
+ * a Session. Added 2026-11-05.
+ */
+export interface DialIdentityOptions extends DialTiming {
+  to: { identity: string }
+  from?: never
+  forwardedSessionUuid?: never
+}
+
+/**
+ * Where an outbound call goes and what it shows.
+ *
+ * `trunkId` is gone: documented on 2026-10-21, never accepted live, and
+ * refused with `422` since 2026-11-15. A dial `503` now always means routing is
+ * briefly unavailable and is worth retrying; a dial no route could ever carry
+ * answers `500 internal_error` with a `support_id` since 2026-11-30.
+ */
+export type DialOptions = DialNumberOptions | DialForwardOptions | DialIdentityOptions
 
 /**
  * Why an inbound call is being refused, chosen by you rather than inferred.
@@ -170,7 +247,13 @@ export interface PlayFiles {
 }
 
 /**
- * A hosted live AAC stream, played until replaced or stopped.
+ * A hosted live stream, played until replaced or stopped.
+ *
+ * Since 2026-11-12 the request answers `202` at once, as file playback does,
+ * instead of waiting for the current audio to stop; a stream the call cannot
+ * start ends with `playback.failed` within about 15 seconds. A retry carrying
+ * the same `Idempotency-Key` returns the original `202` and does not start a
+ * new attempt, even after that attempt failed: try again with a new key.
  *
  * Narrowed on 2026-08-30. Until then `stream` also covered audio you generated
  * yourself and uploaded; that half became {@link PlayPush}. If you are handing
@@ -187,8 +270,12 @@ export interface PlayStream {
   format?: StreamFormat
 }
 
-/** The two hosted live formats: a raw AAC stream, or an HLS playlist. */
-export type StreamFormat = 'aac' | 'hls'
+/**
+ * The hosted live formats: a raw AAC stream, a direct MP3 stream such as an
+ * Icecast station (since 2026-11-23), or an HLS playlist, which may carry MP3
+ * audio too. Omit the format to let the platform detect it.
+ */
+export type StreamFormat = 'aac' | 'mp3' | 'hls'
 
 /**
  * Indefinite silence. Useful to hold the line open.
@@ -253,9 +340,10 @@ export interface PlayPush {
  * Where to send pushed audio, as the platform reports it.
  *
  * `url` is absolute and must be used as given. The request must also carry the
- * ordinary `Authorization: Bearer <app_uuid>:<api_key>` header on top of
- * `headers`: the target is scoped to the operation, not signed in place of your
- * credentials.
+ * ordinary `Authorization` header on top of `headers`: the target is scoped to
+ * the operation, not signed in place of your credentials. Under
+ * `/v1/apps/{app_uuid}` that is `Bearer <api_key>`; on a legacy target it is
+ * `Bearer <app_uuid>:<api_key>`.
  *
  * `expiresAt` bounds when the request may be **opened**, not how long it may
  * run: a stream accepted before the deadline can keep sending afterwards.
@@ -293,7 +381,16 @@ export interface CollectOptions {
   firstDigitTimeoutMs?: number
   betweenDigitsTimeoutMs?: number
   terminators?: DtmfTerminator[]
-  /** RE2 syntax, no whitespace, at most 256 characters. A mismatch yields `invalid`. */
+  /**
+   * RE2 syntax, no whitespace, at most 256 characters. A mismatch yields
+   * `invalid`, and since 2026-11-24 `digits.collected` then carries the input
+   * that failed rather than an empty string.
+   *
+   * Since 2026-12-06 the platform also refuses a control character, a `$`
+   * followed by `{` (also with only `\` or `'` between them) and a `\Q`/`\E`
+   * quote, and counts the 256 in characters rather than bytes. Ordinary digit
+   * patterns are unaffected; to match a literal `${`, write `[$]\{`.
+   */
   regex?: string
 }
 
@@ -312,24 +409,32 @@ export type DtmfSequenceItem =
 // ---------------------------------------------------------------- recording
 
 /**
- * Only `mono` is accepted.
+ * One mixed channel, or two.
  *
- * `stereo` was withdrawn from the documentation on 2026-09-22 as never having
- * worked, and announced as supported on 2026-11-04: the left channel is what the
- * Session received, the right what was sent to it, and it needs
- * `direction: 'both'`. Verified live on the announcement day, the gateway still
- * answers `400 The "channels" field must be one of: mono`, so check before
- * relying on it.
+ * `dual` records `direction: 'both'` with the left channel holding what the
+ * Session received and the right what was sent to it, and is refused with
+ * either single direction. It is the 2026-11-05 name of what was announced as
+ * `stereo` the day before; `stereo` is now refused with `400` and is kept here
+ * only so code naming it fails at the platform rather than at compile time
+ * without explanation. Mono and dual recordings can run side by side.
  */
-export type RecordingChannels = 'mono' | 'stereo'
+export type RecordingChannels =
+  | 'mono'
+  | 'dual'
+  /** @deprecated Refused since 2026-11-05. Use `dual`. */
+  | 'stereo'
 
 /**
- * Only `both`, the mix of what the far end says and what is played to them.
+ * Which audio to record.
  *
- * `session_in` and `session_out` were withdrawn from the documentation with
- * `stereo` and for the same reason; both answer `400` live.
+ * `both` is the mix of what the far end says and what is played to them.
+ * `session_in` records only the audio received from the Session, `session_out`
+ * only the audio sent to it; both need `channels: 'mono'`. A `session_in`
+ * recording on each participant records a room's speakers separately. Added
+ * 2026-11-04, and they run alongside any other recording with their own stop
+ * and masking.
  */
-export type RecordingDirection = 'both'
+export type RecordingDirection = 'both' | 'session_in' | 'session_out'
 
 /**
  * How to record.
@@ -424,10 +529,27 @@ export type RoomPlaybackVolume = number
  */
 export type VolumeDirection = 'from_participant' | 'to_participant' | 'both'
 
+/**
+ * How quickly a room reports participants starting and stopping talking.
+ *
+ * Unlike a recording's {@link VoiceActivityConfig} there is no sensitivity: a
+ * room tunes timing only.
+ */
+export interface RoomVoiceActivityConfig {
+  /** Continuous speech before `talking: true`. 20 to 5000 ms, default 200. */
+  speechDurationMs: number
+  /** Continuous silence before `talking: false`. 20 ms to an hour, default 300. */
+  silenceDurationMs: number
+}
+
 export interface RoomSummary {
   roomId: RoomId
   participantCount: number
   createdAt: Timestamp
+  /** Whether the room reports voice activity. Listed since 2026-11-05. */
+  voiceActivityEvents: boolean
+  /** The effective timing while voice activity is on, otherwise null. */
+  voiceActivityConfig: RoomVoiceActivityConfig | null
 }
 
 /** Options accepted when a room is created. */
@@ -438,6 +560,12 @@ export interface CreateRoomOptions {
    * created without it never reports voice activity. Added 2026-08-30.
    */
   voiceActivityEvents?: boolean
+  /**
+   * How quickly voice activity reacts. Only valid with `voiceActivityEvents`,
+   * otherwise the platform answers `400`; omitted, the defaults apply. Fixed
+   * at creation, like the flag. Added 2026-11-05.
+   */
+  voiceActivity?: RoomVoiceActivityConfig
 }
 
 export interface RoomStatus extends RoomSummary {
@@ -450,12 +578,60 @@ export interface RoomStatus extends RoomSummary {
    * volume explicitly if it matters before the first playback.
    */
   playbackVolume: RoomPlaybackVolume
-  /** Whether the room was created with voice activity events enabled. */
-  voiceActivityEvents: boolean
 }
+
+/**
+ * One participant allowed to hear another, and how loudly.
+ *
+ * `volume` is how loudly this recipient hears the whisper, 1 to 9 with 5 (the
+ * default) as normal. It touches only the whisper: not how the recipient hears
+ * the rest of the room, nor the recipient's own volume setting.
+ */
+export interface AudienceRecipient {
+  uuid: SessionUuid
+  volume?: ParticipantVolume
+}
+
+/**
+ * Who in the room hears a participant.
+ *
+ * Replaced the `muted` flag on 2026-11-04: `everyone` is the old unmuted and
+ * the default, `nobody` the old muted. `participants`, added on 2026-11-05, is
+ * a whisper: only the listed participants hear this one, while they keep
+ * hearing the rest of the room normally and the room recording does not
+ * capture it. A listed Session that has left the room is dropped rather than
+ * refused, and an audience whose list empties stays silent: it is never widened
+ * to `everyone`.
+ */
+// prettier-ignore
+export type RoomAudience =
+  | { type: 'everyone' }
+  | { type: 'nobody' }
+  | { type: 'participants'; participants: AudienceRecipient[] }
+
+/**
+ * Whether a participant has entered the room yet.
+ *
+ * A participant is listed, and counts toward `participantCount` and the cap,
+ * from the moment its add is accepted. It is `joining` until
+ * `room.participant.joined` fires and `joined` after; a join that fails
+ * removes it. Added 2026-11-24.
+ */
+export type RoomParticipantStatus = 'joining' | 'joined' | (string & {})
 
 export interface RoomParticipant {
   uuid: SessionUuid
+  /** Since 2026-11-04. */
+  audience: RoomAudience
+  /** Since 2026-11-24. Null from a deployment that does not report it. */
+  status: RoomParticipantStatus | null
+  /**
+   * True unless the whole room hears the participant, so a whisper counts as
+   * muted here. Derived from `audience`, which the platform reports in its place.
+   *
+   * @deprecated The platform replaced `muted` with `audience` on 2026-11-04.
+   * Read {@link RoomParticipant.audience}.
+   */
   muted: boolean
 }
 
@@ -534,6 +710,11 @@ export interface RelayOptions {
  */
 export interface CommandAck {
   operationUuid: OperationId
+  /**
+   * Admission, not outcome: since 2026-11-04 every `202` says `in_progress`
+   * where commands used to answer `dialing`, `deleting`, `joining`, `leaving`,
+   * `muted` or `cancelling`. Wait for the terminal webhook to learn the result.
+   */
   status: 'in_progress' | 'completed' | (string & {})
   /** Present when the session was already terminal as the request arrived. */
   alreadyEnded?: true
@@ -541,7 +722,8 @@ export interface CommandAck {
 
 export interface DialAck {
   sessionUuid: SessionUuid
-  status: 'dialing' | (string & {})
+  /** `in_progress` since 2026-11-04; it was `dialing` before. */
+  status: 'in_progress' | (string & {})
 }
 
 /**
@@ -560,14 +742,73 @@ export interface PushPlaybackAck extends CommandAck {
   ingest: IngestTarget
 }
 
-// ---------------------------------------------------------------------- SMS
+// ---------------------------------------------------------- browser calling
 
-export type MessageSendingStatus = 'queued' | 'sent' | (string & {})
+/** `ct_` followed by 32 hex digits. */
+export type ClientTokenId = string
+
+/** An ICE server for the browser's peer connection. Empty today: no TURN is provided. */
+export interface IceServer {
+  urls: string[]
+  username?: string
+  credential?: string
+}
+
+/**
+ * A client token as listed or read back. Never carries the password.
+ */
+export interface ClientToken {
+  clientTokenId: ClientTokenId
+  identity: string
+  /** Whether a client is online with this token and can be dialled, since 2026-12-06. */
+  registered: boolean
+  lastUsedAt: Timestamp | null
+  createdAt: Timestamp
+  expiresAt: Timestamp
+}
+
+/**
+ * A new client token, with everything the browser needs to connect over SIP
+ * over WebSocket. Hand it to the signed-in user's browser only: `password`
+ * appears in this response and never again.
+ */
+export interface CreatedClientToken {
+  clientTokenId: ClientTokenId
+  identity: string
+  protocol: 'sip_wss' | (string & {})
+  wsUrl: string
+  sipUri: string
+  username: string
+  password: string
+  iceServers: IceServer[]
+  createdAt: Timestamp
+  expiresAt: Timestamp
+}
+
+export interface CreateClientTokenOptions {
+  /** 1 to 64 lowercase letters, digits, dots, underscores or hyphens. */
+  identity: string
+  /** 60 to 31536000; the platform defaults to 3600. */
+  ttlSeconds?: number
+}
+
+// ------------------------------------------------------------- SMS and fax
+
+/** `fax` since 2026-11-18, off until support enables it for the application. */
+export type MessageChannel = 'sms' | 'fax' | (string & {})
+
+/** `inbound` is a received fax, since 2026-11-20. */
+export type MessageDirection = 'outbound' | 'inbound' | (string & {})
+
+/** `sending` is fax only and `sent` SMS only. */
+export type MessageSendingStatus = 'queued' | 'sending' | 'sent' | (string & {})
 
 /** `unknown` is terminal but is not a failure: monitoring ended undecided. */
 export type MessageDeliveryStatus = 'pending' | 'delivered' | 'failed' | 'unknown' | (string & {})
 
-export interface SendMessageOptions {
+/** An SMS. The original and default kind of message. */
+export interface SendSmsOptions {
+  channel?: 'sms'
   /**
    * One of the app's `smsIdentities`. Either an E.164 number or an
    * alphanumeric sender id of up to 11 characters. Anything else is refused,
@@ -585,18 +826,83 @@ export interface SendMessageOptions {
   text: string
 }
 
+/**
+ * A fax of a PDF uploaded with `client.files.upload()`, since 2026-11-18.
+ *
+ * Fax is off until support enables it, and the key needs the `fax`
+ * permission. Each fax uses one unit of the monthly message allowance,
+ * whatever its page count.
+ */
+export interface SendFaxOptions {
+  channel: 'fax'
+  /** One of the app's `faxNumbers`. */
+  from: E164
+  /** An Israeli number. */
+  to: E164
+  /** From an upload that has not passed its `expiresAt`. */
+  fileUuid: FileUuid
+}
+
+export type SendMessageOptions = SendSmsOptions | SendFaxOptions
+
+/** `file_` followed by a UUID. Store it whole; do not build or parse it. */
+export type FileUuid = string
+
+/** A stored upload, kept only until `expiresAt`. */
+export interface UploadedFile {
+  fileUuid: FileUuid
+  mediaType: 'application/pdf' | (string & {})
+  sizeBytes: number
+  /** Read it from each upload: the platform promises no fixed retention. */
+  expiresAt: Timestamp
+}
+
+/**
+ * The PDF a fax message carries.
+ *
+ * `mediaUrl` downloads it without an API key until `expiresAt`, at most an
+ * hour after the read that produced it. Each read of the message mints a fresh
+ * URL, and once the document itself is gone only `fileUuid` remains.
+ */
+export interface MessageDocument {
+  fileUuid: FileUuid
+  mediaUrl?: string
+  expiresAt?: Timestamp
+}
+
+/**
+ * One SMS or fax, sent or received.
+ *
+ * The name predates fax; {@link Message} is the same type.
+ */
 export interface SmsMessage {
   messageUuid: MessageUuid
-  channel: 'sms' | (string & {})
-  direction: 'outbound' | (string & {})
+  channel: MessageChannel
+  direction: MessageDirection
+  /** On a received fax, absent when the sender is unknown. */
   from?: string
   to?: E164
+  /** The text of an SMS. */
   text?: string
+  /** The document of a fax. */
+  document?: MessageDocument
+  /** Pages in a fax. */
+  pages?: number
+  /**
+   * Pages the recipient received, counted from the first. A fax that did not
+   * complete may have delivered some, so check this before sending it again.
+   */
+  pagesDelivered?: number
+  /** Absent on a received fax, which has neither status. */
   sendingStatus: MessageSendingStatus
+  /** Absent on a received fax, which has neither status. */
   deliveryStatus: MessageDeliveryStatus
   createdAt: Timestamp
   updatedAt?: Timestamp
 }
+
+/** An SMS or a fax. */
+export type Message = SmsMessage
 
 // ----------------------------------------------------------------- payments
 
@@ -686,7 +992,8 @@ export interface ChargeOptions {
  * 10,000". Usage is counted either way.
  */
 export interface AppLimits {
-  maxRooms: number
+  /** Null when the app has no cap on rooms, since 2026-11-29. */
+  maxRooms: number | null
   /** Null when the platform imposes no per-room cap on this app. */
   maxParticipantsPerRoom: number | null
   /** Connected minutes per calendar month, inbound and outbound together. */
@@ -699,12 +1006,10 @@ export interface AppLimits {
    */
   monthlyMessages: number
   /**
-   * Outbound calls that may be pending or ringing at once, across all routes.
-   * Default 1; `0` means unlimited. A dial beyond it answers `529` with
-   * `Retry-After: 5`, and the platform does not queue it.
+   * Always null now.
    *
-   * Null when the response leaves it out. The spec has required it since
-   * 2026-10-21, but the live gateway was not sending it on 2026-10-26.
+   * @deprecated The platform removed the concurrent dial setup limit, and this
+   * field with it, on 2026-11-08. Dials are no longer refused for it.
    */
   maxConcurrentDialSetups: number | null
 }
@@ -726,5 +1031,9 @@ export interface AppConfiguration {
   inboundPhoneNumbers: E164[]
   outboundCallerIds: E164[]
   smsIdentities: string[]
+  /** Numbers the app may send faxes from, since 2026-11-18. */
+  faxNumbers: E164[]
+  /** Numbers whose received faxes reach the app, since 2026-11-20. */
+  inboundFaxNumbers: E164[]
   limits: AppLimits
 }

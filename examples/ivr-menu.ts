@@ -142,7 +142,7 @@ async function transferToAgent(callerSession: string): Promise<void> {
   try {
     await events.waitFor({
       sessionUuid: agentSession,
-      resolveOn: ['session.answered'],
+      resolveOn: ['session.established'],
       rejectOn: ['session.ended'],
       timeoutMs: 45_000,
     }).promise

@@ -250,9 +250,9 @@ const ended = await rec.stop()
 הכתובות של ה-relay הצמוד מחזירות `404 No route matches this path` - ראה
 [מלכודות](../pitfalls.md). סשני WebSocket עצמאיים אינם מושפעים.
 
-דבר אחד שה-API לא יגלה לך: הגעת ה-`state` של סשן ל-`answered` **אינה** אומרת
-שהפלטפורמה הגיעה לשרת שלך. סשן שכוון למארח שאין בו שום שרת WebSocket מדווח אותו
-`answered` בדיוק. רק `websocket.connected` ו-`websocket.failed` מבדילים ביניהם.
+מאז 5.11.2026 הגעת ה-`state` של סשן WebSocket ל-`established` כן אומרת שהפלטפורמה
+הגיעה לשרת שלך: הוא מגיע לשם רק אחרי שהשרת שלך קיבל את החיבור, וסשן שלא מתחבר
+מסתיים, ו-`websocket.failed` אומר למה. לפני התאריך הזה `answered` לא הוכיח דבר כזה.
 
 ---
 

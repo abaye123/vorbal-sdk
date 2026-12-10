@@ -15,6 +15,10 @@ export type VoiceErrorCode =
   | 'conflict'
   | 'recording_not_active'
   | 'room_full'
+  /** Deleting a room that still has participants. See {@link VoiceRoomNotEmptyError}. */
+  | 'room_not_empty'
+  /** A session's usage is not recorded yet. See {@link VoiceUsageNotAvailableError}. */
+  | 'usage_not_available'
   | 'rate_limited'
   | 'playback_source_error'
   | 'unavailable'
@@ -30,7 +34,9 @@ export type VoiceErrorCode =
   /** A fifth concurrent Session recording. See {@link VoiceRecordingLimitError}. */
   | 'concurrent_recording_limit_reached'
   /**
-   * The `Authorization` header is missing or is not `Bearer <app_uuid>:<key>`.
+   * The `Authorization` header is missing or malformed: since 2026-12-05,
+   * `Bearer <api_key>` under `/v1/apps/{app_uuid}`, and the deprecated
+   * `Bearer <app_uuid>:<key>` only on the old paths.
    * Arrives as a 400, not a 401. See {@link VoiceAuthError}.
    */
   | 'invalid_authorization_header'
@@ -167,6 +173,21 @@ export class VoiceForbiddenError extends VoiceError {}
 export class VoiceNotFoundError extends VoiceError {}
 
 /**
+ * 404 with `code: usage_not_available`: the session's usage is not recorded
+ * yet. It is recorded after the session ends, usually within about a minute,
+ * so this is worth retrying with backoff, and it does not mean zero usage.
+ * Since 2026-11-14.
+ *
+ * Verified live on 2026-12-09: a session id that never existed answers the
+ * same, not `not_found`. Cap the retries, or a mistyped id is retried forever.
+ */
+export class VoiceUsageNotAvailableError extends VoiceNotFoundError {
+  override get retryable(): boolean {
+    return true
+  }
+}
+
+/**
  * 404 because the **path** does not exist, not because the session does not.
  *
  * The platform returns `code: not_found` for both, and only the prose differs:
@@ -190,6 +211,16 @@ export class VoiceConflictError extends VoiceError {}
 
 /** 409 with `code: room_full`. A count cap, not a rate limit: there is no Retry-After. */
 export class VoiceRoomFullError extends VoiceConflictError {}
+
+/**
+ * 409 with `code: room_not_empty`: a room is deleted only once it is empty.
+ *
+ * Since 2026-11-04. Before, the delete answered `202` and disconnected
+ * everyone; now the room is left as it was. A participant still joining, or one
+ * whose removal has not finished, counts. Remove each participant, wait for its
+ * `room.participant.left`, then delete again.
+ */
+export class VoiceRoomNotEmptyError extends VoiceConflictError {}
 
 /**
  * 409 with `code: concurrent_recording_limit_reached`: the Session already has
@@ -392,6 +423,8 @@ export function errorFromResponse(context: VoiceErrorContext & { operationId?: s
   const message = describe(context)
 
   if (code === 'room_full') return new VoiceRoomFullError(message, context)
+  if (code === 'room_not_empty') return new VoiceRoomNotEmptyError(message, context)
+  if (code === 'usage_not_available') return new VoiceUsageNotAvailableError(message, context)
   // A malformed or missing Authorization header is reported as a 400, so the
   // status alone would file it under "fix your request body" when the thing to
   // fix is the credentials.

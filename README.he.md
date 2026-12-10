@@ -30,7 +30,7 @@ await voice.playback.play(sessionUuid, { type: 'files', urls: ['https://cdn.exam
 ```ts
 const call = voice.call(sessionUuid)
 
-await call.answer()          // נפתר על session.answered
+await call.answer()          // נפתר על session.established
 await call.play([greeting])  // נפתר על playback.stopped
 
 const result = await call.gather({
@@ -160,6 +160,24 @@ const redis = createClient(); await redis.connect()
 const events = new EventRouter({ transport: new RedisEventTransport({ client: redis }) })
 expressWebhooks({ appUuid, router: events, dedup: new RedisDedupStore({ client: redis }) })
 ```
+
+---
+
+## ניהול הארגון
+
+ה-Management API, שמנהל את החשבון שסביב השיחות (אפליקציות, מפתחות, מספרים,
+חברים, שימוש וחיוב), הוא נקודת כניסה נפרדת עם client משלה ומפתח ארגון (`sk_...`):
+
+```ts
+import { ManagementClient } from 'vorbal-sdk/management'
+
+const mgmt = new ManagementClient({ apiKey: process.env.VORBAL_ORG_KEY! })
+const { items: [org] } = await mgmt.organizations.list()
+const apps = await mgmt.organization(org!.id).apps.list()
+```
+
+ראו את [המדריך ל-Management API](./docs/he/guides/management.md). ה-Restricted
+API, שדורש אישור מ-Vorbal, לא עטוף בספרייה.
 
 ---
 

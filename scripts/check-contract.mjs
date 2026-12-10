@@ -16,6 +16,10 @@
  * Usage:
  *   node scripts/check-contract.mjs            compare, exit 1 on drift
  *   node scripts/check-contract.mjs --update   accept the current contract
+ *
+ * Both take `--spec management` to check the Management API, which
+ * `vorbal-sdk/management` wraps, against its own snapshot instead. Without it
+ * the Voice API is checked, as before.
  */
 
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
@@ -23,8 +27,35 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-const SNAPSHOT = join(ROOT, 'contract', 'openapi-fingerprint.json')
-const SPEC_URL = process.env.VOICE_OPENAPI_URL ?? 'https://docs.vorbal.dev/openapi.json'
+
+/*
+ * Since 2026-11-30 the platform lives under `vorbal.io`, and the documentation
+ * splits its contract into three documents: the Voice API this library wraps,
+ * the Management API and the Restricted API. The old `openapi.json` URL now
+ * serves an HTML page that links to the three, so it is not a spec any more.
+ *
+ * The Restricted API is deliberately not one of the choices: it needs approval
+ * from Vorbal and the library does not wrap it.
+ */
+const SPECS = {
+  voice: {
+    snapshot: 'openapi-fingerprint.json',
+    url: process.env.VOICE_OPENAPI_URL ?? 'https://docs.vorbal.io/openapi/voice-api.json',
+  },
+  management: {
+    snapshot: 'management-fingerprint.json',
+    url: process.env.MANAGEMENT_OPENAPI_URL ?? 'https://docs.vorbal.io/openapi/management-api.json',
+  },
+}
+
+const specFlag = process.argv.indexOf('--spec')
+const specName = specFlag === -1 ? 'voice' : process.argv[specFlag + 1]
+if (!Object.hasOwn(SPECS, specName ?? '')) {
+  console.error(`Unknown --spec ${specName}. Choose one of: ${Object.keys(SPECS).join(', ')}`)
+  process.exit(2)
+}
+const SNAPSHOT = join(ROOT, 'contract', SPECS[specName].snapshot)
+const SPEC_URL = SPECS[specName].url
 
 const update = process.argv.includes('--update')
 
@@ -122,7 +153,20 @@ if (!response.ok) {
   console.error(`Could not download the spec: HTTP ${response.status}`)
   process.exit(2)
 }
-const current = fingerprint(await response.json())
+// A moved spec has answered with an HTML page and a `200`, which used to crash
+// the parse with a stack trace that said nothing about the move.
+const text = await response.text()
+let spec
+try {
+  spec = JSON.parse(text)
+} catch {
+  console.error(
+    `The spec URL did not return JSON (Content-Type: ${response.headers.get('content-type') ?? 'none'}).\n` +
+      `It may have moved. Fetched: ${response.url || SPEC_URL}`,
+  )
+  process.exit(2)
+}
+const current = fingerprint(spec)
 
 if (update || !existsSync(SNAPSHOT)) {
   mkdirSync(dirname(SNAPSHOT), { recursive: true })
@@ -148,8 +192,8 @@ for (const change of changes) {
 }
 console.error(
   '\nReview each change, update the client where needed, then accept the new contract with:\n' +
-    '  npm run check:contract -- --update\n' +
+    `  npm run check:contract -- --update${specName === 'voice' ? '' : ` --spec ${specName}`}\n` +
     '\nThe changelog is the most reliable source; the OpenAPI document has lagged it by a day or more:\n' +
-    '  https://docs.vorbal.dev/api/api-changelog.md',
+    '  https://docs.vorbal.io/api/api-changelog.md',
 )
 process.exit(1)

@@ -8,11 +8,28 @@ import {
 } from './errors.js'
 import type { OperationId } from './types.js'
 
+/**
+ * How Voice API requests are addressed and authenticated.
+ *
+ * - `apps`, the default: every route under `/v1/apps/{app_uuid}` and
+ *   `Authorization: Bearer <api_key>`, the scheme the platform introduced on
+ *   2026-12-05 to match its Management API.
+ * - `legacy`: the earlier `/v1/...`, `/api/v1/rooms...` and `/api/v1/app`
+ *   routes with `Authorization: Bearer <app_uuid>:<api_key>`. Deprecated on
+ *   2026-12-05 with no removal date yet, and kept here as a way back should the
+ *   new scheme misbehave. The two cannot be mixed: a request under
+ *   `/v1/apps/{app_uuid}` that sends the pair answers
+ *   `400 invalid_authorization_header`.
+ */
+export type PathStyle = 'apps' | 'legacy'
+
 export interface TransportOptions {
   appUuid: string
   apiKey: string
-  /** Defaults to the production gateway. */
+  /** Defaults to the production gateway, `https://api.vorbal.io`. */
   baseUrl?: string
+  /** Defaults to `apps`. See {@link PathStyle}. */
+  pathStyle?: PathStyle
   /** Per-request timeout. Defaults to 30 seconds. */
   timeoutMs?: number
   /**
@@ -54,6 +71,11 @@ export interface RequestRecord {
 export interface RequestOptions {
   /** JSON body. Omit entirely for commands that take none. */
   body?: unknown
+  /**
+   * A `multipart/form-data` body instead of JSON, for uploads. fetch sets the
+   * content type with its boundary, so none is set here.
+   */
+  form?: FormData
   query?: Record<string, string | number | boolean | undefined | null>
   /**
    * Correlation id, sent as the `Operation-UUID` header.
@@ -92,7 +114,12 @@ export interface RequestOptions {
 }
 
 /**
- * The platform renamed its host from `api.telekesher.dev` to `api.vorbal.dev`
+ * The platform moved every host from `vorbal.dev` to `vorbal.io` on 2026-11-30.
+ * The `vorbal.dev` API keeps answering exactly as before, so an older client or
+ * an explicit `baseUrl` on the old name still works; the platform asks clients
+ * and network allowlists to point at the new one.
+ *
+ * Before that, the platform renamed its host from `api.telekesher.dev` to `api.vorbal.dev`
  * on 2026-09-01, in the OpenAPI's `servers` block and nowhere else - no
  * changelog entry, and the prose pages still called the old name canonical.
  * Both names answered identically on every endpoint checked, including the
@@ -102,7 +129,7 @@ export interface RequestOptions {
  * two separate decisions taken a day apart: the hostname moved because the
  * platform moved it, and the package name because the project chose to.
  */
-const DEFAULT_BASE_URL = 'https://api.vorbal.dev'
+export const DEFAULT_BASE_URL = 'https://api.vorbal.io'
 
 /**
  * The single place every request passes through.
@@ -116,6 +143,8 @@ const DEFAULT_BASE_URL = 'https://api.vorbal.dev'
  */
 export class Transport {
   readonly baseUrl: string
+  readonly appUuid: string
+  readonly pathStyle: PathStyle
   #auth: string
   #fetch: typeof fetch
   #timeoutMs: number
@@ -129,13 +158,33 @@ export class Transport {
       throw new TypeError('Both appUuid and apiKey are required')
     }
     this.baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '')
-    this.#auth = `Bearer ${options.appUuid}:${options.apiKey}`
+    this.appUuid = options.appUuid
+    this.pathStyle = options.pathStyle ?? 'apps'
+    if (this.pathStyle !== 'apps' && this.pathStyle !== 'legacy') {
+      throw new TypeError(`pathStyle must be 'apps' or 'legacy', received ${String(this.pathStyle)}`)
+    }
+    this.#auth = authorizationFor(this.pathStyle, options.appUuid, options.apiKey)
     this.#fetch = options.fetch ?? globalThis.fetch
     this.#timeoutMs = options.timeoutMs ?? 30_000
     this.#maxRetries = options.maxRetries ?? 2
     this.#maxRetryDelayMs = options.maxRetryDelayMs ?? 30_000
     this.#onRequest = options.onRequest
     this.#extraHeaders = options.headers ?? {}
+  }
+
+  /**
+   * The full path of a Voice API route, given relative to the application.
+   *
+   * `appPath('/sessions/x/answer')` is `/v1/apps/{app_uuid}/sessions/x/answer`,
+   * and `appPath('')` is the application itself. Under the `legacy` style the
+   * same suffixes map back onto the old layout, where rooms and the application
+   * lived under `/api/v1` and everything else under `/v1`.
+   */
+  appPath(suffix: string): string {
+    if (this.pathStyle === 'apps') return `/v1/apps/${encodeURIComponent(this.appUuid)}${suffix}`
+    if (suffix === '') return '/api/v1/app'
+    if (suffix.startsWith('/rooms')) return `/api/v1${suffix}`
+    return `/v1${suffix}`
   }
 
   async request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
@@ -150,14 +199,14 @@ export class Transport {
 
     // Serialised once. Retries must send byte-identical content or the
     // idempotency key is rejected.
-    const rawBody = options.body === undefined ? undefined : JSON.stringify(options.body)
+    const rawBody = options.form ?? (options.body === undefined ? undefined : JSON.stringify(options.body))
 
     const headers: Record<string, string> = {
       ...this.#extraHeaders,
       Authorization: this.#auth,
       Accept: 'application/json',
     }
-    if (rawBody !== undefined) headers['Content-Type'] = 'application/json'
+    if (typeof rawBody === 'string') headers['Content-Type'] = 'application/json'
     if (operationId) headers['Operation-UUID'] = operationId
     if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
 
@@ -276,6 +325,16 @@ export class Transport {
       // An observer must never break the call it observes.
     }
   }
+}
+
+/**
+ * The `Authorization` value for a path style.
+ *
+ * Exported for the one request that cannot go through {@link Transport}: the
+ * raw-bytes upload of a push playback.
+ */
+export function authorizationFor(style: PathStyle, appUuid: string, apiKey: string): string {
+  return style === 'apps' ? `Bearer ${apiKey}` : `Bearer ${appUuid}:${apiKey}`
 }
 
 function buildQuery(query: RequestOptions['query']): string {

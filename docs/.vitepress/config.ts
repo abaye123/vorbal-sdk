@@ -26,6 +26,7 @@ interface Strings {
   outbound: string
   rooms: string
   aiAgent: string
+  management: string
   apiIndex: string
   core: string
   webhookModule: string
@@ -49,6 +50,7 @@ const EN: Strings = {
   outbound: 'Outbound calls',
   rooms: 'Rooms',
   aiAgent: 'AI voice agent',
+  management: 'Management API',
   apiIndex: 'Overview',
   core: 'Core',
   webhookModule: 'Webhooks',
@@ -72,6 +74,7 @@ const HE: Strings = {
   outbound: 'שיחות יוצאות',
   rooms: 'חדרים',
   aiAgent: 'סוכן קולי מבוסס AI',
+  management: 'API ניהול',
   apiIndex: 'סקירה',
   core: 'ליבה',
   webhookModule: 'וובהוקים',
@@ -96,6 +99,7 @@ function apiSection(strings: Strings): DefaultTheme.SidebarItem {
       { text: `${strings.adapters}: fastify`, link: '/en/api/adapters/fastify/' },
       { text: `${strings.adapters}: redis`, link: '/en/api/adapters/redis/' },
       { text: strings.tts, link: '/en/api/tts/' },
+      { text: strings.management, link: '/en/api/management/' },
     ],
   }
 }
@@ -126,6 +130,7 @@ function sidebar(base: string, strings: Strings): DefaultTheme.SidebarItem[] {
         { text: strings.outbound, link: `${base}guides/outbound` },
         { text: strings.rooms, link: `${base}guides/rooms` },
         { text: strings.aiAgent, link: `${base}guides/ai-agent` },
+        { text: strings.management, link: `${base}guides/management` },
       ],
     },
     apiSection(strings),

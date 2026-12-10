@@ -11,6 +11,7 @@ import type {
   PaymentCurrency,
   PaymentProvider,
   RecordingUuid,
+  RoomAudience,
   RoomId,
   SessionType,
   SessionUuid,
@@ -63,31 +64,102 @@ export interface SessionCreatedEvent extends EventBase {
    * before reading `callerId` and `did`.
    */
   type: SessionType
+  /** The browser client identity, on a `webrtc` session. Since 2026-11-05. */
+  identity?: string
 }
 
 export interface SessionRingingStartedEvent extends EventBase {
   event: 'session.ringing_started'
   sessionUuid: SessionUuid
+  /** On every Session event since 2026-11-12. */
+  type: SessionType
 }
 
 /** SIP 183 early audio. Explicitly not an answer. */
 export interface SessionEarlyMediaStartedEvent extends EventBase {
   event: 'session.early_media_started'
   sessionUuid: SessionUuid
+  /** On every Session event since 2026-11-12. */
+  type: SessionType
 }
 
-/** Fires exactly once, and only on a true SIP 200 OK answer. */
+/**
+ * The Session became `established` for the first time.
+ *
+ * For a phone or WebRTC call that is a true answer, a SIP 200 OK; for a
+ * standalone WebSocket Session it is your server accepting the first
+ * connection. `type` tells the two apart: `websocket` means the connection,
+ * anything else means the call was answered. Fires at most once, and never for
+ * a call that is not answered, which ends with `session.ended` and
+ * `answered: false` instead. A recovered WebSocket connection reports
+ * `session.reconnected`, not a second one of these.
+ *
+ * Replaced `session.answered` and `websocket.connected` on 2026-11-05. It does
+ * not mean audio is flowing or has been heard.
+ */
+export interface SessionEstablishedEvent extends EventBase {
+  event: 'session.established'
+  sessionUuid: SessionUuid
+  type: SessionType
+  /**
+   * Present only when the platform can tie the transition to one pending
+   * command. Use it to correlate, not as proof that the command alone caused it.
+   */
+  operationUuid?: OperationId
+}
+
+/**
+ * An established WebSocket Session lost its connection and is trying to
+ * recover, for up to 30 seconds. Not an ending: `session.reconnected` or
+ * `session.ended` follows. Added 2026-11-05; `type` is always `websocket`.
+ */
+export interface SessionReconnectingEvent extends EventBase {
+  event: 'session.reconnecting'
+  sessionUuid: SessionUuid
+  type: SessionType
+}
+
+/**
+ * A WebSocket Session recovered and is `established` again. Can fire once per
+ * recovery. Audio lost meanwhile is not replayed, so restore your own state.
+ * Added 2026-11-05; `type` is always `websocket`.
+ */
+export interface SessionReconnectedEvent extends EventBase {
+  event: 'session.reconnected'
+  sessionUuid: SessionUuid
+  type: SessionType
+}
+
+/**
+ * The pre-2026-11-05 name of {@link SessionEstablishedEvent} for a phone call.
+ *
+ * The platform no longer sends it. The library treats it as an alias of
+ * `session.established`, so a listener or wait registered on this name is still
+ * woken, by the new event. Note that the new event also fires for WebSocket
+ * Sessions, which this one never did: check `type` if that matters.
+ *
+ * @deprecated Use {@link SessionEstablishedEvent}.
+ */
 export interface SessionAnsweredEvent extends EventBase {
   event: 'session.answered'
   sessionUuid: SessionUuid
+  type?: SessionType
+  operationUuid?: OperationId
 }
 
 /** The single terminal event for a session, emitted whether or not it answered. */
 export interface SessionEndedEvent extends EventBase {
   event: 'session.ended'
   sessionUuid: SessionUuid
+  /** On every Session event since 2026-11-12. */
+  type: SessionType
   answered: boolean
   hangupCause: HangupCause
+  /**
+   * Which end of the call, not which program: on an outbound call your own side
+   * is the `caller`, so `call.hangup()` there reports `caller` (seen live on
+   * 2026-12-10).
+   */
   hangupBy: HangupBy
   /** Human-readable and subject to change. Branch on `hangupCause` instead. */
   hangupDescription: string
@@ -105,12 +177,19 @@ export interface SessionEndedEvent extends EventBase {
 export interface SessionHeldEvent extends EventBase {
   event: 'session.held'
   sessionUuid: SessionUuid
+  /** On every Session event since 2026-11-12. */
+  type: SessionType
 }
 
-/** The counterpart to {@link SessionHeldEvent}. Also observed, not commanded. */
+/**
+ * The counterpart to {@link SessionHeldEvent}. Also observed, not commanded.
+ * Not a recovered connection: that is {@link SessionReconnectedEvent}.
+ */
 export interface SessionResumedEvent extends EventBase {
   event: 'session.resumed'
   sessionUuid: SessionUuid
+  /** On every Session event since 2026-11-12. */
+  type: SessionType
 }
 
 // ---------------------------------------------------------------------- DTMF
@@ -128,6 +207,7 @@ export interface DigitsCollectedEvent extends EventBase {
   event: 'digits.collected'
   sessionUuid: SessionUuid
   operationUuid: OperationId
+  /** With `status: 'invalid'` this is the input that failed validation, since 2026-11-24; it was always empty before. */
   digits: string
   terminator: string
   status: CollectStatus
@@ -154,7 +234,16 @@ export interface PlaybackStoppedEvent extends EventBase {
   /** Retains the originating play command's id, even when a later stop caused it. */
   operationUuid: OperationId
   urls: string[]
+  /**
+   * Where the single file stopped. Absent for a playlist of several URLs since
+   * 2026-11-11, because it only ever described one file of the list without
+   * saying which: treat absence as unknown, not zero, and follow a list
+   * through its `playback.file.ended` events.
+   */
   offsetMs?: number
+  /** Whether `offsetMs` is an estimate, as every MP3 seek is since 2026-11-08. Single file only. */
+  offsetEstimated?: boolean
+  /** Audio read for the single file. Absent for a playlist since 2026-11-11. */
   durationMs?: number
 }
 
@@ -183,11 +272,46 @@ export interface PlaybackFileEndedEvent extends EventBase {
 /** `stopped` means playback was stopped while this file was playing. */
 export type PlaybackFileEndReason = 'completed' | 'stopped' | (string & {})
 
+/**
+ * What went wrong with a playback, in broad terms.
+ *
+ * Until 2026-11-23 this travelled in `reason`. `media_unavailable` also covers
+ * a first file whose server was unreachable or refused access since
+ * 2026-11-24, which used to be `preparation_failed`; `404` and `410` stay
+ * `file_not_found`.
+ */
+export type PlaybackError =
+  | 'media_unavailable'
+  | 'file_not_found'
+  | 'preparation_failed'
+  | 'no_active_playback'
+  | 'timeout'
+  | (string & {})
+
+/** The specific cause of a failed `type: stream` playback, since 2026-11-23. */
+export type StreamFailureReason =
+  | 'unsupported_format'
+  | 'source_unavailable'
+  | 'startup_timeout'
+  | 'idle_timeout'
+  | 'decode_failed'
+  | (string & {})
+
+/**
+ * A playback failed.
+ *
+ * **Breaking on 2026-11-23**: the value `reason` used to carry moved to
+ * `error`, matching `websocket.failed`, and `reason` became an optional, more
+ * specific cause for live streams. Read `error` where you read `reason`.
+ */
 export interface PlaybackFailedEvent extends EventBase {
   event: 'playback.failed'
   sessionUuid: SessionUuid
   operationUuid: OperationId
-  reason: string
+  /** The broad category: the value `reason` carried before 2026-11-23. */
+  error: PlaybackError
+  /** The specific cause of a live stream failure, when there is one. */
+  reason?: StreamFailureReason
   urls: string[]
 }
 
@@ -243,9 +367,20 @@ export interface RecordingEndedEvent extends EventBase, RecordingMedia {
   duration?: number
 }
 
+/**
+ * A recording failed, and this is its last event: no `recording.ended` follows.
+ *
+ * Since 2026-11-11 it is not Session-only. A recording the platform cannot
+ * confirm within about ten seconds is cancelled with this event, and a room
+ * recording reports it too, with `roomId` in place of `sessionUuid` and an
+ * empty `mediaUrl`. Create a new recording to keep recording.
+ */
 export interface RecordingFailedEvent extends EventBase {
   event: 'recording.failed'
-  sessionUuid: SessionUuid
+  /** Present for a Session recording. */
+  sessionUuid?: SessionUuid
+  /** Present for a room recording. */
+  roomId?: RoomId
   recordingUuid: RecordingUuid
   operationUuid: OperationId
   error: string
@@ -299,12 +434,55 @@ export interface RoomParticipantLeftEvent extends EventBase {
   reason: string
 }
 
+/**
+ * A participant's audience changed and is in effect.
+ *
+ * Fires for a `room/audience` change, for a `participants` audience requested
+ * at join once it takes effect, when a recipient's `volume` changes, and when
+ * a listed participant leaves and drops out of the list. A request for the
+ * audience already in effect emits nothing. Added 2026-11-04, replacing
+ * `room.participant.muted` and `room.participant.unmuted`.
+ */
+export interface RoomParticipantAudienceChangedEvent extends EventBase {
+  event: 'room.participant.audience_changed'
+  roomId: RoomId
+  sessionUuid: SessionUuid
+  /** The complete new audience, without any listed Session that was dropped. */
+  audience: RoomAudience
+}
+
+/**
+ * A `participants` audience could not be put fully in effect
+ * (`execution_failed`), or a listed participant stopped hearing it later
+ * (`audience_lost`). A failure never makes the participant audible to the whole
+ * room. Added 2026-11-05.
+ */
+export interface RoomParticipantAudienceChangeFailedEvent extends EventBase {
+  event: 'room.participant.audience_change_failed'
+  roomId: RoomId
+  sessionUuid: SessionUuid
+  reason: 'execution_failed' | 'audience_lost' | (string & {})
+  /** The audience actually in effect. */
+  audience: RoomAudience
+  /** The listed participants that do not hear the participant. */
+  failedParticipants: SessionUuid[]
+}
+
+/**
+ * @deprecated Retired on 2026-11-04 for {@link RoomParticipantAudienceChangedEvent}
+ * with `audience.type === 'nobody'`. Kept so a late retry still parses; it is
+ * not aliased, because the new event also reports unmuting and whispers.
+ */
 export interface RoomParticipantMutedEvent extends EventBase {
   event: 'room.participant.muted'
   roomId: RoomId
   sessionUuid: SessionUuid
 }
 
+/**
+ * @deprecated Retired on 2026-11-04 for {@link RoomParticipantAudienceChangedEvent}
+ * with `audience.type === 'everyone'`.
+ */
 export interface RoomParticipantUnmutedEvent extends EventBase {
   event: 'room.participant.unmuted'
   roomId: RoomId
@@ -379,7 +557,9 @@ export interface RoomPlaybackFailedEvent extends EventBase {
   roomId: RoomId
   operationUuid: OperationId
   urls: string[]
-  error: string
+  error: PlaybackError
+  /** The specific cause of a live stream failure, since 2026-11-23. */
+  reason?: StreamFailureReason
 }
 
 // ---------------------------------------------------------------- websocket
@@ -397,8 +577,11 @@ export interface RoomPlaybackFailedEvent extends EventBase {
  * integration written against them before that date may never have seen one
  * arrive. If you concluded they did not fire, try again.
  *
- * `websocket.connected` advances the session from `connecting` to `answered`
- * **without** emitting `session.answered`, so do not wait for that one here.
+ * `websocket.connected` itself was retired on 2026-11-05: a standalone
+ * WebSocket Session now reports its connection with `session.established`,
+ * `type: 'websocket'`. Kept so a delivery already in flight still parses.
+ *
+ * @deprecated Use {@link SessionEstablishedEvent}.
  */
 export interface WebsocketConnectedEvent extends EventBase {
   event: 'websocket.connected'
@@ -430,7 +613,13 @@ export interface WebsocketDisconnectedEvent extends EventBase {
  * one, and keep any handling of `error` you already have.
  */
 export type WebsocketFailureReason =
-  /** The session's own codec cannot be carried in the profile you asked for. */
+  /**
+   * The session's own codec cannot be carried in the profile you asked for.
+   *
+   * @deprecated Not sent since 2026-08-21, and removed from the documented
+   * values on 2026-11-09. A platform-side reason, an unusable media format
+   * included, is now `connection_precondition_failed`.
+   */
   | 'session_codec_unsupported'
   /** The host did not resolve, or nothing accepted a connection. */
   | 'destination_unreachable'
@@ -471,8 +660,12 @@ export interface WebsocketAudioCompletedEvent extends EventBase {
   event: 'websocket.audio_playback_completed'
   sessionUuid: SessionUuid
   operationUuid?: OperationId
-  /** Zero when unavailable. */
-  playedMs: number
+  /**
+   * @deprecated Removed on 2026-11-09, and absent from new deliveries. It was a
+   * running total since the Session started, not the audio played before this
+   * event, so it never meant what its name suggested.
+   */
+  playedMs?: number
 }
 
 /*
@@ -679,8 +872,8 @@ export interface PaymentChargeCompletedEvent extends EventBase {
 
 interface MessageEventBase extends EventBase {
   messageUuid: MessageUuid
-  channel: 'sms' | (string & {})
-  direction: 'outbound' | (string & {})
+  channel: 'sms' | 'fax' | (string & {})
+  direction: 'outbound' | 'inbound' | (string & {})
 }
 
 /**
@@ -718,6 +911,79 @@ export interface MessageSentEvent extends MessageEventBase {
 export interface MessageDeliveryStatusEvent extends MessageEventBase {
   event: 'message.delivery_status'
   deliveryStatus: MessageDeliveryStatus
+  /** Pages in the document. Fax only. */
+  pages?: number
+  /**
+   * Pages the recipient received, from the first. Fax only. A fax that did not
+   * complete may have delivered some, so check before sending it again.
+   */
+  pagesDelivered?: number
+}
+
+/** An outbound fax left the queue and its first page started. Since 2026-11-18. */
+export interface MessageSendingEvent extends MessageEventBase {
+  event: 'message.sending'
+  channel: 'fax'
+  pages: number
+  pagesDelivered: number
+}
+
+/**
+ * More pages of an outbound fax reached the recipient, before the final
+ * `message.delivery_status`. A long fax goes out in parts of up to ten pages.
+ */
+export interface MessageProgressEvent extends MessageEventBase {
+  event: 'message.progress'
+  channel: 'fax'
+  pages: number
+  pagesDelivered: number
+}
+
+/**
+ * A fax arrived on one of the app's `inboundFaxNumbers`. Since 2026-11-20.
+ *
+ * The `mediaUrl` expires like any other, within an hour: if this arrives
+ * late, after delivery retries, read the message again for a fresh URL.
+ */
+export interface MessageReceivedEvent extends MessageEventBase {
+  event: 'message.received'
+  channel: 'fax'
+  direction: 'inbound'
+  /** Absent when the sender is unknown. */
+  from?: E164
+  /** The app's fax number that received it. */
+  to: E164
+  content: { type: 'document'; fileUuid: string; mediaUrl?: string; expiresAt?: Timestamp }
+}
+
+// ----------------------------------------------------------- browser clients
+
+/**
+ * A browser client came online with a token and can now be dialled as its
+ * identity. Staying online does not send it again, and a client that only
+ * places calls is never online. Since 2026-12-06.
+ */
+export interface ClientOnlineEvent extends EventBase {
+  event: 'client.online'
+  identity: string
+}
+
+/**
+ * Why a client can no longer be dialled: it disconnected or signed out, it
+ * stopped refreshing its registration, a newer token of its identity took
+ * over, or its token was revoked.
+ */
+export type ClientOfflineReason = 'client' | 'expired' | 'replaced' | 'revoked' | (string & {})
+
+/**
+ * A browser client can no longer receive calls. Events of one identity arrive
+ * in order, so a replacement sends this before the next `client.online`; an
+ * expired client is reported within about a minute.
+ */
+export interface ClientOfflineEvent extends EventBase {
+  event: 'client.offline'
+  identity: string
+  reason: ClientOfflineReason
 }
 
 // ------------------------------------------------------------------- unknown
@@ -739,6 +1005,9 @@ export type VoiceEvent =
   | SessionCreatedEvent
   | SessionRingingStartedEvent
   | SessionEarlyMediaStartedEvent
+  | SessionEstablishedEvent
+  | SessionReconnectingEvent
+  | SessionReconnectedEvent
   | SessionAnsweredEvent
   | SessionHeldEvent
   | SessionResumedEvent
@@ -763,6 +1032,8 @@ export type VoiceEvent =
   | RoomDeletedEvent
   | RoomParticipantJoinedEvent
   | RoomParticipantLeftEvent
+  | RoomParticipantAudienceChangedEvent
+  | RoomParticipantAudienceChangeFailedEvent
   | RoomParticipantMutedEvent
   | RoomParticipantUnmutedEvent
   | RoomParticipantVolumeChangedEvent
@@ -774,6 +1045,11 @@ export type VoiceEvent =
   | MessageQueuedEvent
   | MessageSentEvent
   | MessageDeliveryStatusEvent
+  | MessageSendingEvent
+  | MessageProgressEvent
+  | MessageReceivedEvent
+  | ClientOnlineEvent
+  | ClientOfflineEvent
   | WebsocketConnectedEvent
   | WebsocketDisconnectedEvent
   | WebsocketFailedEvent
@@ -815,7 +1091,9 @@ export type EventOf<N extends VoiceEventName> = Extract<VoiceEvent, { event: N }
  */
 export const PLATFORM_EVENT_NAMES = [
   'session.created',
-  'session.answered',
+  'session.established',
+  'session.reconnecting',
+  'session.reconnected',
   'session.ended',
   'session.ringing_started',
   'session.early_media_started',
@@ -841,8 +1119,8 @@ export const PLATFORM_EVENT_NAMES = [
   'room.deleted',
   'room.participant.joined',
   'room.participant.left',
-  'room.participant.muted',
-  'room.participant.unmuted',
+  'room.participant.audience_changed',
+  'room.participant.audience_change_failed',
   'room.participant.volume_changed',
   'room.participant.volume_change_failed',
   'room.participant.voice_activity_changed',
@@ -851,7 +1129,11 @@ export const PLATFORM_EVENT_NAMES = [
   'room.playback.failed',
   'message.sent',
   'message.delivery_status',
-  'websocket.connected',
+  'message.sending',
+  'message.progress',
+  'message.received',
+  'client.online',
+  'client.offline',
   'websocket.disconnected',
   'websocket.failed',
   'websocket.audio_playback_completed',
@@ -860,11 +1142,15 @@ export const PLATFORM_EVENT_NAMES = [
 /**
  * Old event names that still parse, mapped to what they are called now.
  *
- * Only the WebSocket four are here, and only because the rename was announced.
+ * Only announced renames are here. `session.answered` became
+ * `session.established` on 2026-11-05; `websocket.connected` was folded into
+ * the same event at the same time but is deliberately not aliased, because a
+ * listener for it would then be woken by every answered phone call.
  * See the note on {@link RelayConnectedEvent} for why an *unannounced*
  * disappearance is treated as the opposite - kept, not migrated.
  */
 export const DEPRECATED_EVENT_ALIASES = {
+  'session.answered': 'session.established',
   'websocket_relay.connected': 'websocket.connected',
   'websocket_relay.disconnected': 'websocket.disconnected',
   'websocket_relay.failed': 'websocket.failed',
@@ -893,6 +1179,9 @@ export const KNOWN_EVENT_NAMES = [
   // Retired from the catalogue rather than renamed, so it has no alias to
   // point at, but a retry already in flight should still arrive typed.
   'message.queued',
+  'websocket.connected',
+  'room.participant.muted',
+  'room.participant.unmuted',
   ...(Object.keys(DEPRECATED_EVENT_ALIASES) as (keyof typeof DEPRECATED_EVENT_ALIASES)[]),
 ] as const satisfies readonly VoiceEventName[]
 

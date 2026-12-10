@@ -31,7 +31,7 @@ in the HTTP response.
 ```ts
 const call = voice.call(sessionUuid)
 
-await call.answer()          // resolves on session.answered
+await call.answer()          // resolves on session.established
 await call.play([greeting])  // resolves on playback.stopped
 
 const result = await call.gather({
@@ -166,6 +166,25 @@ const redis = createClient(); await redis.connect()
 const events = new EventRouter({ transport: new RedisEventTransport({ client: redis }) })
 expressWebhooks({ appUuid, router: events, dedup: new RedisDedupStore({ client: redis }) })
 ```
+
+---
+
+## Managing the organization
+
+The Management API, which runs the account around the calls (apps, keys,
+numbers, members, usage, billing), is a separate entry point with its own
+client and an organization key (`sk_...`):
+
+```ts
+import { ManagementClient } from 'vorbal-sdk/management'
+
+const mgmt = new ManagementClient({ apiKey: process.env.VORBAL_ORG_KEY! })
+const { items: [org] } = await mgmt.organizations.list()
+const apps = await mgmt.organization(org!.id).apps.list()
+```
+
+See the [Management API guide](./docs/en/guides/management.md). The Restricted
+API, which needs approval from Vorbal, is not wrapped.
 
 ---
 

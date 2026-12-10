@@ -25,6 +25,7 @@ const snapshot = JSON.parse(
   readFileSync(join(import.meta.dirname, '..', 'contract', 'openapi-fingerprint.json'), 'utf8'),
 ) as { operations: Record<string, { operationId: string }> }
 
+const APP = 'app-1'
 const UUID = 'sess-1'
 const ROOM = 'room-1'
 const RECORDING = 'rec-1'
@@ -34,10 +35,12 @@ const OPERATION = 'op'
 /** Turns a concrete request path back into its templated form. */
 function toPattern(path: string): string {
   return path
+    .replace(`/v1/apps/${APP}`, '/v1/apps/{app_uuid}')
     .replace(`/${ROOM}`, '/{room_id}')
     .replace(`/${UUID}`, '/{uuid}')
     .replace(`/${RECORDING}`, '/{recording_uuid}')
     .replace(`/${MESSAGE}`, '/{message_uuid}')
+    .replace('/client_tokens/ct_1', '/client_tokens/{client_token_id}')
     .replace(`/media-streams/${OPERATION}/`, '/media-streams/{operation_uuid}/')
     .replace(/\?.*$/, '')
 }
@@ -66,7 +69,7 @@ async function exerciseEveryMethod(): Promise<Set<string>> {
         // Push playback answers with the target for the raw-bytes leg, which is
         // the only way the upload route is ever reached.
         ingest: {
-          url: `https://gw.test/v1/media-streams/${OPERATION}/source`,
+          url: `https://gw.test/v1/apps/${APP}/media-streams/${OPERATION}/source`,
           method: 'POST',
           headers: { 'Content-Type': 'application/octet-stream' },
           expires_at: '2026-08-31T00:00:00.000Z',
@@ -76,7 +79,7 @@ async function exerciseEveryMethod(): Promise<Set<string>> {
     )
   }
 
-  const voice = new VoiceClient({ appUuid: 'a', apiKey: 'b', baseUrl: 'https://gw.test', fetch: fakeFetch })
+  const voice = new VoiceClient({ appUuid: APP, apiKey: 'b', baseUrl: 'https://gw.test', fetch: fakeFetch })
   /*
    * The resources added on 2026-08-27 and later are constructed here rather
    * than read off the client, because `VoiceClient` is not this agent's file to
@@ -109,7 +112,7 @@ async function exerciseEveryMethod(): Promise<Set<string>> {
   await voice.playback.seekForward(UUID, 1000)
   await voice.playback.pushAudio(UUID, new Uint8Array([0, 1]), {
     mediaFormat: { encoding: 'pcm_s16le', sampleRate: 16000 },
-    credentials: { appUuid: 'a', apiKey: 'b' },
+    credentials: { appUuid: APP, apiKey: 'b' },
     fetch: fakeFetch,
   })
 
@@ -147,6 +150,12 @@ async function exerciseEveryMethod(): Promise<Set<string>> {
   await messages.send({ from: 'Example', to: '+972500000000', text: 'hi' })
   await messages.list()
   await messages.get(MESSAGE)
+  await voice.files.upload(new Uint8Array([37, 80, 68, 70]))
+  await voice.sessions.usage(UUID)
+  await voice.clientTokens.create({ identity: 'agent-1' })
+  await voice.clientTokens.list()
+  await voice.clientTokens.get('ct_1')
+  await voice.clientTokens.revoke('ct_1')
 
   await voice.rooms.list()
   await voice.rooms.create()
@@ -214,13 +223,13 @@ const INTENTIONALLY_UNWRAPPED: Record<string, string> = {
  */
 const WITHDRAWN_FROM_THE_CONTRACT: Record<string, string> = Object.fromEntries(
   [
-    'POST /v1/sessions/{uuid}/websocket-relay',
-    'DELETE /v1/sessions/{uuid}/websocket-relay',
-    'POST /v1/sessions/{uuid}/websocket-relay/flush',
-    'POST /v1/sessions/{uuid}/websocket-relay/mute',
-    'POST /v1/sessions/{uuid}/websocket-relay/unmute',
-    'POST /v1/sessions/{uuid}/websocket-relay/pause',
-    'POST /v1/sessions/{uuid}/websocket-relay/resume',
+    'POST /v1/apps/{app_uuid}/sessions/{uuid}/websocket-relay',
+    'DELETE /v1/apps/{app_uuid}/sessions/{uuid}/websocket-relay',
+    'POST /v1/apps/{app_uuid}/sessions/{uuid}/websocket-relay/flush',
+    'POST /v1/apps/{app_uuid}/sessions/{uuid}/websocket-relay/mute',
+    'POST /v1/apps/{app_uuid}/sessions/{uuid}/websocket-relay/unmute',
+    'POST /v1/apps/{app_uuid}/sessions/{uuid}/websocket-relay/pause',
+    'POST /v1/apps/{app_uuid}/sessions/{uuid}/websocket-relay/resume',
   ].map((op) => [op, 'Undocumented removal on or before 2026-08-25; 404 on the live API']),
 )
 

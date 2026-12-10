@@ -1,4 +1,4 @@
-import type { Transport, RequestOptions } from './http.js'
+import { authorizationFor, type Transport, type RequestOptions } from './http.js'
 import { errorFromResponse, VoiceValidationError } from './errors.js'
 import type { VoiceErrorBody } from './errors.js'
 import type {
@@ -29,13 +29,23 @@ import type {
   RelayMediaFormat,
   RelayOptions,
   RejectReason,
+  RoomAudience,
   RoomId,
   RoomParticipant,
   RoomPlaybackVolume,
   RoomStatus,
   RoomSummary,
+  RoomVoiceActivityConfig,
+  ClientToken,
+  ClientTokenId,
+  CreateClientTokenOptions,
+  CreatedClientToken,
+  MessageDocument,
+  SendFaxOptions,
   SendMessageOptions,
+  UploadedFile,
   SessionDetails,
+  SessionUsage,
   SessionRecording,
   SessionSummary,
   SessionUuid,
@@ -107,16 +117,20 @@ export class SessionsResource {
    * of that session that exists.
    */
   async list(query: ListSessionsQuery = {}): Promise<ListSessionsResult> {
-    const raw = await this.t.request<{ sessions: any[]; has_more: boolean }>('GET', '/v1/sessions', {
-      query: {
-        limit: query.limit,
-        state: query.state,
-        caller_id: query.callerId,
-        did: query.did,
-        created_after: query.createdAfter,
-        created_before: query.createdBefore,
+    const raw = await this.t.request<{ sessions: any[]; has_more: boolean }>(
+      'GET',
+      this.t.appPath('/sessions'),
+      {
+        query: {
+          limit: query.limit,
+          state: query.state,
+          caller_id: query.callerId,
+          did: query.did,
+          created_after: query.createdAfter,
+          created_before: query.createdBefore,
+        },
       },
-    })
+    )
     const all = (raw.sessions ?? []).map(toSessionSummary)
     const shadowed = new Set(
       all
@@ -134,8 +148,37 @@ export class SessionsResource {
     return { sessions, unaddressable, hasMore: Boolean(raw.has_more) }
   }
 
+  /**
+   * The measured usage of an ended session. Since 2026-11-14.
+   *
+   * Recorded after the session ends, usually within a minute; until then this
+   * throws {@link VoiceUsageNotAvailableError}, which is retryable. Retry with
+   * backoff rather than reading its absence as zero, but cap the attempts: an
+   * id that never existed answers the same, verified live on 2026-12-09.
+   */
+  async usage(uuid: SessionUuid): Promise<SessionUsage> {
+    const raw = await this.t.request<any>(
+      'GET',
+      this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/usage`),
+    )
+    return {
+      sessionUuid: raw.session_uuid,
+      direction: raw.direction,
+      leg: raw.leg,
+      outcome: raw.outcome,
+      createdAt: raw.created_at,
+      answeredAt: raw.answered_at ?? null,
+      endedAt: raw.ended_at,
+      setupMs: raw.setup_ms,
+      connectedMs: raw.connected_ms ?? null,
+      usageMs: raw.usage_ms ?? null,
+      billable: Boolean(raw.billable),
+      ...(raw.not_billable_reason !== undefined ? { notBillableReason: raw.not_billable_reason } : {}),
+    }
+  }
+
   async get(uuid: SessionUuid): Promise<SessionDetails> {
-    const raw = await this.t.request<any>('GET', `/v1/sessions/${encodeURIComponent(uuid)}`)
+    const raw = await this.t.request<any>('GET', this.t.appPath(`/sessions/${encodeURIComponent(uuid)}`))
     // `state` is the documented name; `status` is what this library used to
     // read, and is kept as a fallback in case a deployment still sends it.
     const state = raw.state ?? raw.status
@@ -153,12 +196,13 @@ export class SessionsResource {
   /**
    * Answer an incoming call.
    *
-   * Success is signalled by the `session.answered` webhook; a call that is
-   * never answered surfaces as `session.ended` with `answered: false`.
+   * Success is signalled by the `session.established` webhook, which replaced
+   * `session.answered` on 2026-11-05; a call that is never answered surfaces as
+   * `session.ended` with `answered: false`.
    */
   answer(uuid: SessionUuid, options?: CommandOptions): Promise<CommandAck> {
     return this.t
-      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/answer`, cmd(options))
+      .request<any>('POST', this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/answer`), cmd(options))
       .then(toAck)
   }
 
@@ -174,7 +218,9 @@ export class SessionsResource {
    * know the call has actually ended.
    */
   hangup(uuid: SessionUuid, options?: CommandOptions): Promise<CommandAck> {
-    return this.t.request<any>('DELETE', `/v1/sessions/${encodeURIComponent(uuid)}`, cmd(options)).then(toAck)
+    return this.t
+      .request<any>('DELETE', this.t.appPath(`/sessions/${encodeURIComponent(uuid)}`), cmd(options))
+      .then(toAck)
   }
 
   /**
@@ -190,7 +236,7 @@ export class SessionsResource {
    */
   reject(uuid: SessionUuid, reason: RejectReason, options?: CommandOptions): Promise<CommandAck> {
     return this.t
-      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/reject`, {
+      .request<any>('POST', this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/reject`), {
         ...cmd(options),
         body: { reason },
       })
@@ -206,36 +252,29 @@ export class SessionsResource {
    */
   cancel(uuid: SessionUuid, options?: CommandOptions): Promise<CommandAck> {
     return this.t
-      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/cancel`, cmd(options))
+      .request<any>('POST', this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/cancel`), cmd(options))
       .then(toAck)
   }
 
   /**
    * Place an outbound call. Returns as soon as the dial is admitted; progress
-   * arrives through `session.ringing_started`, `session.answered` and
+   * arrives through `session.ringing_started`, `session.established` and
    * `session.ended`.
    *
    * Since 2026-10-21 admission says even less than it did: the platform paces
    * call starts per route, so a `202` does not mean the far end is ringing yet.
-   * A dial beyond the application's concurrent setup cap, or with every
-   * eligible route saturated, answers `529` with `Retry-After: 5`, which the
-   * transport honours. A dial for which no route matches the caller ID and
-   * destination price at all answers `503`; that is configuration, not load.
+   * With every eligible route saturated a dial answers `529` with
+   * `Retry-After: 1`, which the transport honours. Since 2026-11-30 a `503`
+   * means only that routing is briefly unavailable, and a dial no route could
+   * ever carry answers `500 internal_error` with a `support_id` to quote.
+   *
+   * Three shapes: a number from one of your caller IDs, a forward of a live
+   * inbound call showing its caller, or a browser identity.
    */
   async dial(options: DialOptions, request?: CommandOptions): Promise<DialAck> {
-    const raw = await this.t.request<any>('POST', '/v1/sessions:dial', {
+    const raw = await this.t.request<any>('POST', this.t.appPath('/sessions:dial'), {
       ...cmd(request),
-      body: {
-        to: options.to,
-        from: options.from,
-        ring_timeout_sec: options.ringTimeoutSec,
-        max_duration_sec: options.maxDurationSec,
-        // Sent only when set: the live gateway rejected both on 2026-10-26.
-        ...(options.trunkId !== undefined ? { trunk_id: options.trunkId } : {}),
-        ...(options.callerIdSessionUuid !== undefined
-          ? { caller_id_session_uuid: options.callerIdSessionUuid }
-          : {}),
-      },
+      body: dialBody(options),
     })
     return { sessionUuid: raw.session_uuid, status: raw.status }
   }
@@ -252,26 +291,28 @@ export class SessionsResource {
    * Its life is bound to that socket: a normal close ends the session. Since
    * 2026-11-03 an unexpected loss instead starts up to 30 seconds of automatic
    * reconnect attempts, so your server must accept a reconnect and restore its
-   * own state. Audio lost meanwhile is not replayed, and a successful reconnect
-   * emits no second `websocket.connected`. Wait for `session.ended` before
-   * replacing a session.
+   * own state. Audio lost meanwhile is not replayed. Since 2026-11-05 the loss
+   * is reported as `session.reconnecting` and a recovery as
+   * `session.reconnected`, never as a second `session.established`. Wait for
+   * `session.ended` before replacing a session.
    *
    * **The reported state does not tell you whether the connection succeeded.**
    * A session created against `wss://example.com/ws`, where no WebSocket server
    * exists at all, reported exactly the same `answered` as one pointed at a
    * working server; verified 2026-08-31, before `connected` took its place on
-   * 2026-11-03. Treat the state as optimistic: the only evidence
-   * of a real connection is the `websocket.connected` webhook, and the
-   * only evidence of failure is `websocket.failed`. Note also that
-   * `websocket.connected` takes the place of `session.answered` here, which is
-   * never emitted for these sessions.
+   * 2026-11-03. Treat the state as optimistic: the evidence of a real
+   * connection is the `session.established` webhook with `type: 'websocket'`,
+   * which replaced `websocket.connected` on 2026-11-05, and the evidence of
+   * failure is `websocket.failed`. A Session whose connection could not start
+   * ends right after that, with `hangup_cause: 'failed'`, since 2026-11-11.
+   * It also emits `session.created` first, with empty `caller_id` and `did`.
    */
   async connectWebsocket(
     options: StandaloneWebsocketOptions,
     request?: CommandOptions,
   ): Promise<SessionSummary> {
     assertCanonicalWss(options.url)
-    const raw = await this.t.request<any>('POST', '/v1/sessions:connectWebsocket', {
+    const raw = await this.t.request<any>('POST', this.t.appPath('/sessions:connectWebsocket'), {
       ...cmd(request),
       body: {
         type: 'websocket',
@@ -294,6 +335,36 @@ export class SessionsResource {
     })
     return toSessionSummary(raw)
   }
+}
+
+/**
+ * The wire body of a dial, from whichever of the three shapes was given.
+ *
+ * Untyped callers are checked for the combinations the platform refuses,
+ * because each refusal reads like a malformed body rather than naming the
+ * conflict.
+ */
+function dialBody(options: DialOptions): Record<string, unknown> {
+  const loose = options as DialOptions & { trunkId?: unknown; callerIdSessionUuid?: string }
+  if (loose.trunkId !== undefined) {
+    throw new TypeError('dial(): trunkId is refused with 422 since 2026-11-15; remove it')
+  }
+  const forwarded = options.forwardedSessionUuid ?? loose.callerIdSessionUuid
+  const timing = { ring_timeout_sec: options.ringTimeoutSec, max_duration_sec: options.maxDurationSec }
+
+  if (typeof options.to === 'object') {
+    if (options.from !== undefined || forwarded !== undefined) {
+      throw new TypeError('dial(): a call to an identity takes no from and no forwarded session')
+    }
+    return { to: { identity: options.to.identity }, ...timing }
+  }
+  if (forwarded !== undefined) {
+    if (options.forwardedSessionUuid !== undefined && options.from !== undefined) {
+      throw new TypeError('dial(): a forwarded call takes its caller ID from the session; leave from off')
+    }
+    return { to: options.to, forwarded_session_uuid: forwarded, ...timing }
+  }
+  return { to: options.to, from: options.from, ...timing }
 }
 
 export interface ListSessionsResult {
@@ -366,6 +437,7 @@ function toSessionSummary(raw: any): SessionSummary {
     type: raw.type,
     callerId: raw.caller_id ?? null,
     did: raw.did ?? null,
+    ...(raw.identity !== undefined ? { identity: raw.identity } : {}),
     createdAt: raw.created_at,
   }
 }
@@ -418,7 +490,7 @@ export class PlaybackResource {
       }
     }
     return this.t
-      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/playback/play`, {
+      .request<any>('POST', this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/playback/play`), {
         ...cmd(options),
         body,
       })
@@ -443,18 +515,22 @@ export class PlaybackResource {
     mediaFormat: PushMediaFormat,
     options?: CommandOptions,
   ): Promise<PushPlaybackAck> {
-    const raw = await this.t.request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/playback/play`, {
-      ...cmd(options),
-      body: {
-        type: 'push',
-        media_format: { encoding: mediaFormat.encoding, sample_rate: mediaFormat.sampleRate },
+    const raw = await this.t.request<any>(
+      'POST',
+      this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/playback/play`),
+      {
+        ...cmd(options),
+        body: {
+          type: 'push',
+          media_format: { encoding: mediaFormat.encoding, sample_rate: mediaFormat.sampleRate },
+        },
       },
-    })
+    )
     const ack = toAck(raw) as PushPlaybackAck
     if (!raw.ingest?.url) {
       throw new VoiceValidationError('Push playback was accepted without an ingest target', {
         method: 'POST',
-        path: `/v1/sessions/${uuid}/playback/play`,
+        path: this.t.appPath(`/sessions/${uuid}/playback/play`),
         status: 0,
         body: raw,
       })
@@ -538,7 +614,7 @@ export class PlaybackResource {
 
   #seek(uuid: SessionUuid, seekMs: number, options?: CommandOptions): Promise<CommandAck> {
     return this.t
-      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/playback/seek`, {
+      .request<any>('POST', this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/playback/seek`), {
         ...cmd(options),
         body: { seek_ms: seekMs },
       })
@@ -547,7 +623,11 @@ export class PlaybackResource {
 
   #control(uuid: SessionUuid, action: string, options?: CommandOptions): Promise<CommandAck> {
     return this.t
-      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/playback/${action}`, cmd(options))
+      .request<any>(
+        'POST',
+        this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/playback/${action}`),
+        cmd(options),
+      )
       .then(toAck)
   }
 }
@@ -603,7 +683,7 @@ export async function uploadPushedAudio(
     method: ingest.method,
     headers: {
       ...ingest.headers,
-      Authorization: `Bearer ${options.credentials.appUuid}:${options.credentials.apiKey}`,
+      Authorization: ingestAuthorization(ingest.url, options.credentials),
     },
     body: audio instanceof Uint8Array ? audio : toByteStream(audio),
     // Required by Node's fetch whenever the body is a stream, and absent from
@@ -625,6 +705,21 @@ export async function uploadPushedAudio(
       operationId: null,
     })
   }
+}
+
+/**
+ * The credential an ingest target expects, read off the target itself.
+ *
+ * Since 2026-12-05 a push started under `/v1/apps/{app_uuid}` returns an
+ * `ingest.url` under that path, and those routes take the key alone; the pair
+ * is refused there with `400 invalid_authorization_header`. A push started on
+ * the legacy routes returns a legacy target, which still takes the pair. Going
+ * by the URL rather than by a setting means the upload follows whichever
+ * scheme admitted the playback.
+ */
+function ingestAuthorization(url: string, credentials: PushCredentials): string {
+  const style = new URL(url).pathname.startsWith('/v1/apps/') ? 'apps' : 'legacy'
+  return authorizationFor(style, credentials.appUuid, credentials.apiKey)
 }
 
 /**
@@ -671,6 +766,28 @@ export const COLLECT_DEFAULTS = {
   terminators: DtmfTerminator[]
 }
 
+/**
+ * Refuses a validation pattern the platform refuses, naming the rule.
+ *
+ * Each of these answers `400` since 2026-12-06 with a message that names the
+ * field but not what in it is wrong, and a pattern is usually a constant, so a
+ * clear error at the first call is worth the duplication. The 256 limit counts
+ * characters, as the platform now does, not UTF-8 bytes.
+ */
+function assertCollectRegex(regex: string): void {
+  const length = [...regex].length
+  if (length > 256) throw new TypeError(`collect(): regex must be at most 256 characters, got ${length}`)
+  // oxlint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(regex))
+    throw new TypeError('collect(): regex must not contain a control character')
+  if (/\$[\\']*\{/.test(regex)) {
+    throw new TypeError(
+      "collect(): regex must not contain '$' followed by '{'; write [$]\\{ to match it literally",
+    )
+  }
+  if (/\\[QE]/.test(regex)) throw new TypeError('collect(): regex must not use a \\Q...\\E quote')
+}
+
 /** The platform's own default press length, sent explicitly. */
 export const DEFAULT_KEY_DURATION_MS = 250
 
@@ -715,19 +832,31 @@ export class DtmfResource {
     // An explicit empty array disables terminators, so `?? []` would be wrong:
     // only an absent value may be replaced, never one the caller chose.
     body.terminators = options.terminators ?? COLLECT_DEFAULTS.terminators
-    if (options.regex) body.validation = { regex: options.regex }
+    if (options.regex) {
+      assertCollectRegex(options.regex)
+      body.validation = { regex: options.regex }
+    }
 
     return this.t
-      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/dtmf/collect`, {
+      .request<any>('POST', this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/dtmf/collect`), {
         ...cmd(request),
         body,
       })
       .then(toAck)
   }
 
+  /**
+   * Since 2026-11-04 this ends the collection at once, without waiting out its
+   * timers: `digits.collected` with `status: 'cancelled'` follows within tens of
+   * milliseconds, and the next prompt is not held behind it.
+   */
   cancelCollect(uuid: SessionUuid, options?: CommandOptions): Promise<CommandAck> {
     return this.t
-      .request<any>('DELETE', `/v1/sessions/${encodeURIComponent(uuid)}/dtmf/collect`, cmd(options))
+      .request<any>(
+        'DELETE',
+        this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/dtmf/collect`),
+        cmd(options),
+      )
       .then(toAck)
   }
 
@@ -752,13 +881,16 @@ export class DtmfResource {
       ),
     }
     return this.t
-      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/dtmf/send`, { ...cmd(options), body })
+      .request<any>('POST', this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/dtmf/send`), {
+        ...cmd(options),
+        body,
+      })
       .then(toAck)
   }
 
   cancelSend(uuid: SessionUuid, options?: CommandOptions): Promise<CommandAck> {
     return this.t
-      .request<any>('DELETE', `/v1/sessions/${encodeURIComponent(uuid)}/dtmf/send`, cmd(options))
+      .request<any>('DELETE', this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/dtmf/send`), cmd(options))
       .then(toAck)
   }
 }
@@ -813,6 +945,15 @@ export class RecordingResource {
     if (options.voiceActivity && !options.enableVoiceActivityEvents) {
       throw new TypeError('start(): voiceActivity requires enableVoiceActivityEvents to be true')
     }
+    if (options.channels === 'stereo') {
+      throw new TypeError("start(): channels 'stereo' was renamed 'dual' on 2026-11-05 and is refused")
+    }
+    // Documented as refused with 400. Checked here because the gateway checks
+    // it only after finding the session (seen live on 2026-12-09), so a test
+    // against a missing session cannot show the refusal.
+    if (options.channels === 'dual' && options.direction && options.direction !== 'both') {
+      throw new TypeError(`start(): channels 'dual' needs direction 'both', not '${options.direction}'`)
+    }
     const body: Record<string, unknown> = {
       // Required since 2026-08-30: omitting `channels` answers
       // `400 The "channels" field is required`.
@@ -832,16 +973,26 @@ export class RecordingResource {
         silence_duration_ms: vad.silenceDurationMs,
       }
     }
-    const raw = await this.t.request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/recordings`, {
-      ...cmd(request),
-      body,
-    })
+    const raw = await this.t.request<any>(
+      'POST',
+      this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/recordings`),
+      {
+        ...cmd(request),
+        body,
+      },
+    )
     return { ...toAck(raw), recordingUuid: raw.recording_uuid }
   }
 
-  /** Every recording the session has, in progress or finished. */
+  /**
+   * The session's active and stopping recordings. A finished one is not listed:
+   * keep the URL from its `recording.ended`.
+   */
   async list(uuid: SessionUuid): Promise<SessionRecording[]> {
-    const raw = await this.t.request<any>('GET', `/v1/sessions/${encodeURIComponent(uuid)}/recordings`)
+    const raw = await this.t.request<any>(
+      'GET',
+      this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/recordings`),
+    )
     return (raw.recordings ?? []).map(toSessionRecording)
   }
 
@@ -856,7 +1007,7 @@ export class RecordingResource {
   async get(uuid: SessionUuid, recordingUuid: RecordingUuid): Promise<SessionRecording> {
     const raw = await this.t.request<any>(
       'GET',
-      `/v1/sessions/${encodeURIComponent(uuid)}/recordings/${encodeURIComponent(recordingUuid)}`,
+      this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/recordings/${encodeURIComponent(recordingUuid)}`),
     )
     return toSessionRecording(Array.isArray(raw.recordings) ? raw.recordings[0] : raw)
   }
@@ -890,7 +1041,9 @@ export class RecordingResource {
     return this.t
       .request<any>(
         'POST',
-        `/v1/sessions/${encodeURIComponent(uuid)}/recordings/${encodeURIComponent(recordingUuid)}/${action}`,
+        this.t.appPath(
+          `/sessions/${encodeURIComponent(uuid)}/recordings/${encodeURIComponent(recordingUuid)}/${action}`,
+        ),
         cmd(options),
       )
       .then(toAck)
@@ -914,13 +1067,9 @@ export class RoomsResource {
   constructor(private readonly t: Transport) {}
 
   async list(): Promise<{ rooms: RoomSummary[]; hasMore: boolean }> {
-    const raw = await this.t.request<any>('GET', '/api/v1/rooms')
+    const raw = await this.t.request<any>('GET', this.t.appPath('/rooms'))
     return {
-      rooms: (raw.rooms ?? []).map((r: any) => ({
-        roomId: r.room_id,
-        participantCount: r.participant_count,
-        createdAt: r.created_at,
-      })),
+      rooms: (raw.rooms ?? []).map(toRoomSummary),
       hasMore: Boolean(raw.has_more),
     }
   }
@@ -937,38 +1086,54 @@ export class RoomsResource {
   async create(
     roomOptions: CreateRoomOptions = {},
     options?: CommandOptions,
-  ): Promise<{ roomId: RoomId; voiceActivityEvents: boolean }> {
-    const raw = await this.t.request<any>('POST', '/api/v1/rooms', {
-      ...cmd(options),
-      body: roomOptions.voiceActivityEvents ? { voice_activity_events: true } : {},
-    })
-    return { roomId: raw.room_id, voiceActivityEvents: Boolean(raw.voice_activity_events) }
+  ): Promise<{
+    roomId: RoomId
+    voiceActivityEvents: boolean
+    voiceActivityConfig: RoomVoiceActivityConfig | null
+  }> {
+    if (roomOptions.voiceActivity && !roomOptions.voiceActivityEvents) {
+      throw new TypeError('create(): voiceActivity requires voiceActivityEvents to be true')
+    }
+    const body: Record<string, unknown> = {}
+    if (roomOptions.voiceActivityEvents) body.voice_activity_events = true
+    if (roomOptions.voiceActivity) {
+      body.voice_activity_config = {
+        speech_duration_ms: roomOptions.voiceActivity.speechDurationMs,
+        silence_duration_ms: roomOptions.voiceActivity.silenceDurationMs,
+      }
+    }
+    const raw = await this.t.request<any>('POST', this.t.appPath('/rooms'), { ...cmd(options), body })
+    return {
+      roomId: raw.room_id,
+      voiceActivityEvents: Boolean(raw.voice_activity_events),
+      voiceActivityConfig: toRoomVoiceActivityConfig(raw.voice_activity_config),
+    }
   }
 
   async get(roomId: RoomId): Promise<RoomStatus> {
-    const raw = await this.t.request<any>('GET', `/api/v1/rooms/${encodeURIComponent(roomId)}`)
+    const raw = await this.t.request<any>('GET', this.t.appPath(`/rooms/${encodeURIComponent(roomId)}`))
     return {
-      roomId: raw.room_id,
-      participantCount: raw.participant_count,
-      createdAt: raw.created_at,
+      ...toRoomSummary(raw),
       playbackStatus: raw.playback_status,
       playbackUrls: raw.playback_urls ?? [],
       playbackOperationUuid: raw.playback_operation_uuid,
       playbackVolume: raw.playback_volume,
-      voiceActivityEvents: Boolean(raw.voice_activity_events),
     }
   }
 
   delete(roomId: RoomId, options?: CommandOptions): Promise<{ roomId: RoomId; status: string }> {
     return this.t
-      .request<any>('DELETE', `/api/v1/rooms/${encodeURIComponent(roomId)}`, cmd(options))
+      .request<any>('DELETE', this.t.appPath(`/rooms/${encodeURIComponent(roomId)}`), cmd(options))
       .then((raw) => ({ roomId: raw.room_id, status: raw.status }))
   }
 
   async listParticipants(roomId: RoomId): Promise<{ participants: RoomParticipant[]; hasMore: boolean }> {
-    const raw = await this.t.request<any>('GET', `/api/v1/rooms/${encodeURIComponent(roomId)}/participants`)
+    const raw = await this.t.request<any>(
+      'GET',
+      this.t.appPath(`/rooms/${encodeURIComponent(roomId)}/participants`),
+    )
     return {
-      participants: (raw.participants ?? []).map((m: any) => ({ uuid: m.uuid, muted: Boolean(m.muted) })),
+      participants: (raw.participants ?? []).map(toRoomParticipant),
       hasMore: Boolean(raw.has_more),
     }
   }
@@ -979,13 +1144,13 @@ export class RoomsResource {
     return { members: participants, hasMore }
   }
 
-  /** Fetch one participant. Useful to read a mute state without listing the room. */
+  /** Fetch one participant. Useful to read its audience without listing the room. */
   async getParticipant(roomId: RoomId, sessionUuid: SessionUuid): Promise<RoomParticipant> {
     const raw = await this.t.request<any>(
       'GET',
-      `/api/v1/rooms/${encodeURIComponent(roomId)}/participants/${encodeURIComponent(sessionUuid)}`,
+      this.t.appPath(`/rooms/${encodeURIComponent(roomId)}/participants/${encodeURIComponent(sessionUuid)}`),
     )
-    return { uuid: raw.uuid ?? sessionUuid, muted: Boolean(raw.muted) }
+    return toRoomParticipant({ ...raw, uuid: raw.uuid ?? sessionUuid })
   }
 
   /** @deprecated Renamed on 2026-09-07. Use {@link RoomsResource.getParticipant}. */
@@ -997,17 +1162,23 @@ export class RoomsResource {
    * Add a session to the room. A session already in another room is moved,
    * not rejected. Rejected with 409 `room_full` when the participant cap is
    * reached.
+   *
+   * `audience` chooses who hears the participant from the start; omitted, the
+   * whole room does. A `participants` audience joins as `nobody` and switches
+   * once it takes effect, reported by `room.participant.audience_changed`.
    */
   addParticipant(
     roomId: RoomId,
     sessionUuid: SessionUuid,
-    participantOptions: { muted?: boolean } = {},
+    participantOptions: AddParticipantOptions = {},
     request?: CommandOptions,
   ): Promise<{ roomId: RoomId; status: string }> {
+    const audience = audienceFromOptions(participantOptions)
+    if (audience) assertAudience(audience, sessionUuid)
     return this.t
-      .request<any>('POST', `/api/v1/rooms/${encodeURIComponent(roomId)}/participants`, {
+      .request<any>('POST', this.t.appPath(`/rooms/${encodeURIComponent(roomId)}/participants`), {
         ...cmd(request),
-        body: { session_uuid: sessionUuid, muted: Boolean(participantOptions.muted) },
+        body: { session_uuid: sessionUuid, ...(audience ? { audience } : {}) },
       })
       .then((raw) => ({ roomId: raw.room_id, status: raw.status }))
   }
@@ -1016,7 +1187,7 @@ export class RoomsResource {
   addMember(
     roomId: RoomId,
     sessionUuid: SessionUuid,
-    memberOptions: { muted?: boolean } = {},
+    memberOptions: AddParticipantOptions = {},
     request?: CommandOptions,
   ): Promise<{ roomId: RoomId; status: string }> {
     return this.addParticipant(roomId, sessionUuid, memberOptions, request)
@@ -1030,7 +1201,9 @@ export class RoomsResource {
     return this.t
       .request<any>(
         'DELETE',
-        `/api/v1/rooms/${encodeURIComponent(roomId)}/participants/${encodeURIComponent(sessionUuid)}`,
+        this.t.appPath(
+          `/rooms/${encodeURIComponent(roomId)}/participants/${encodeURIComponent(sessionUuid)}`,
+        ),
         cmd(options),
       )
       .then((raw) => ({ roomId: raw.room_id, status: raw.status }))
@@ -1045,20 +1218,48 @@ export class RoomsResource {
     return this.removeParticipant(roomId, sessionUuid, options)
   }
 
-  mute(sessionUuid: SessionUuid, options?: CommandOptions) {
-    return this.t.request<any>(
-      'POST',
-      `/v1/sessions/${encodeURIComponent(sessionUuid)}/room/mute`,
-      cmd(options),
-    )
+  /**
+   * Replace who hears a participant. Addressed to the session, not the room.
+   *
+   * Answers `202` with `status: 'in_progress'` and the room; the change is
+   * confirmed by `room.participant.audience_changed`, or for a whisper possibly
+   * by `room.participant.audience_change_failed`. Requests apply in the order
+   * they are accepted, so the last one wins. Asking for the audience already in
+   * effect is accepted and emits **no** event, so do not wait for one
+   * unconditionally. `409` only while the participant is still joining.
+   *
+   * Replaced `room/mute` and `room/unmute` on 2026-11-04; the rate-limit group
+   * is now `room/audience`, 15 burst and 10 per second.
+   */
+  setAudience(
+    sessionUuid: SessionUuid,
+    audience: RoomAudience,
+    options?: CommandOptions,
+  ): Promise<{ roomId: RoomId; status: string }> {
+    assertAudience(audience, sessionUuid)
+    return this.t
+      .request<any>('PUT', this.t.appPath(`/sessions/${encodeURIComponent(sessionUuid)}/room/audience`), {
+        ...cmd(options),
+        body: audience,
+      })
+      .then((raw) => ({ roomId: raw.room_id, status: raw.status }))
   }
 
+  /**
+   * @deprecated The platform removed `room/mute` on 2026-11-04. This now sets
+   * the audience to `nobody`, which is what muting meant. Use
+   * {@link RoomsResource.setAudience}.
+   */
+  mute(sessionUuid: SessionUuid, options?: CommandOptions) {
+    return this.setAudience(sessionUuid, { type: 'nobody' }, options)
+  }
+
+  /**
+   * @deprecated The platform removed `room/unmute` on 2026-11-04. This now sets
+   * the audience to `everyone`. Use {@link RoomsResource.setAudience}.
+   */
   unmute(sessionUuid: SessionUuid, options?: CommandOptions) {
-    return this.t.request<any>(
-      'POST',
-      `/v1/sessions/${encodeURIComponent(sessionUuid)}/room/unmute`,
-      cmd(options),
-    )
+    return this.setAudience(sessionUuid, { type: 'everyone' }, options)
   }
 
   /**
@@ -1078,6 +1279,10 @@ export class RoomsResource {
    * Since 2026-08-30 the outcome arrives as exactly one terminal webhook:
    * `room.participant.volume_changed` or
    * `room.participant.volume_change_failed`.
+   *
+   * Sent as a `PATCH` since 2026-11-05, which says what it does: one direction
+   * changes and the other is left as it was. A whisper's volume is not set
+   * here but in the audience, per recipient.
    */
   setParticipantVolume(
     sessionUuid: SessionUuid,
@@ -1085,12 +1290,12 @@ export class RoomsResource {
     direction: VolumeDirection = 'both',
     options?: CommandOptions,
   ) {
-    const path = `/v1/sessions/${sessionUuid}/room/volume`
+    const path = this.t.appPath(`/sessions/${sessionUuid}/room/volume`)
     if (!Number.isInteger(volume) || volume < 1 || volume > 9) {
       throw new VoiceValidationError(
         `Participant volume must be an integer between 1 and 9, received ${String(volume)}. ` +
           'The 0-to-200 scale in the published spec belongs to room playback volume, not to this route.',
-        { method: 'POST', path, status: 0, body: null },
+        { method: 'PATCH', path, status: 0, body: null },
       )
     }
     if (direction !== 'both' && direction !== 'from_participant' && direction !== 'to_participant') {
@@ -1098,13 +1303,18 @@ export class RoomsResource {
         `Volume direction must be one of to_participant, from_participant, both, received ${String(direction)}. ` +
           "This field has been renamed twice: 'in'/'out' became 'from_member'/'to_member' on 2026-08-30, " +
           "and those became 'from_participant'/'to_participant' on 2026-09-07.",
-        { method: 'POST', path, status: 0, body: null },
+        { method: 'PATCH', path, status: 0, body: null },
       )
     }
-    return this.t.request<any>('POST', `/v1/sessions/${encodeURIComponent(sessionUuid)}/room/volume`, {
-      ...cmd(options),
-      body: { volume, direction },
-    })
+    // A PATCH since 2026-11-05: the POST answers `405 Method Not Allowed`.
+    return this.t.request<any>(
+      'PATCH',
+      this.t.appPath(`/sessions/${encodeURIComponent(sessionUuid)}/room/volume`),
+      {
+        ...cmd(options),
+        body: { volume, direction },
+      },
+    )
   }
 
   /** @deprecated Renamed on 2026-09-07. Use {@link RoomsResource.setParticipantVolume}. */
@@ -1138,7 +1348,7 @@ export class RoomsResource {
           }
         : streamBody(source)
     return this.t
-      .request<any>('POST', `/api/v1/rooms/${encodeURIComponent(roomId)}/playback/play`, {
+      .request<any>('POST', this.t.appPath(`/rooms/${encodeURIComponent(roomId)}/playback/play`), {
         ...cmd(options),
         body,
       })
@@ -1171,13 +1381,13 @@ export class RoomsResource {
     if (!Number.isInteger(volume) || volume < 0 || volume > 200) {
       throw new VoiceValidationError('Room playback volume must be an integer between 0 and 200', {
         method: 'POST',
-        path: `/api/v1/rooms/${roomId}/playback/volume`,
+        path: this.t.appPath(`/rooms/${roomId}/playback/volume`),
         status: 0,
         body: null,
       })
     }
     return this.t
-      .request<any>('POST', `/api/v1/rooms/${encodeURIComponent(roomId)}/playback/volume`, {
+      .request<any>('POST', this.t.appPath(`/rooms/${encodeURIComponent(roomId)}/playback/volume`), {
         ...cmd(options),
         body: { volume },
       })
@@ -1188,7 +1398,7 @@ export class RoomsResource {
   startRecording(roomId: RoomId, options?: CommandOptions) {
     return this.t.request<any>(
       'POST',
-      `/api/v1/rooms/${encodeURIComponent(roomId)}/playback/record`,
+      this.t.appPath(`/rooms/${encodeURIComponent(roomId)}/playback/record`),
       cmd(options),
     )
   }
@@ -1196,14 +1406,14 @@ export class RoomsResource {
   stopRecording(roomId: RoomId, options?: CommandOptions) {
     return this.t.request<any>(
       'POST',
-      `/api/v1/rooms/${encodeURIComponent(roomId)}/playback/record/stop`,
+      this.t.appPath(`/rooms/${encodeURIComponent(roomId)}/playback/record/stop`),
       cmd(options),
     )
   }
 
   #roomSeek(roomId: RoomId, seekMs: number, options?: CommandOptions): Promise<CommandAck> {
     return this.t
-      .request<any>('POST', `/api/v1/rooms/${encodeURIComponent(roomId)}/playback/seek`, {
+      .request<any>('POST', this.t.appPath(`/rooms/${encodeURIComponent(roomId)}/playback/seek`), {
         ...cmd(options),
         body: { seek_ms: seekMs },
       })
@@ -1212,9 +1422,92 @@ export class RoomsResource {
 
   #roomControl(roomId: RoomId, action: string, options?: CommandOptions): Promise<CommandAck> {
     return this.t
-      .request<any>('POST', `/api/v1/rooms/${encodeURIComponent(roomId)}/playback/${action}`, cmd(options))
+      .request<any>(
+        'POST',
+        this.t.appPath(`/rooms/${encodeURIComponent(roomId)}/playback/${action}`),
+        cmd(options),
+      )
       .then(toAck)
   }
+}
+
+/** Options for adding a participant. */
+export interface AddParticipantOptions {
+  /** Who hears the participant. Omit for the whole room, the platform's default. */
+  audience?: RoomAudience
+  /**
+   * `true` is `audience: {type: 'nobody'}`, `false` is `{type: 'everyone'}`.
+   * Sending `muted` itself has been refused since 2026-11-04, so it is
+   * translated rather than passed on.
+   *
+   * @deprecated Use `audience`.
+   */
+  muted?: boolean
+}
+
+function audienceFromOptions(options: AddParticipantOptions): RoomAudience | undefined {
+  if (options.audience && options.muted !== undefined) {
+    throw new TypeError('addParticipant(): pass audience or the deprecated muted, not both')
+  }
+  if (options.audience) return options.audience
+  if (options.muted === undefined) return undefined
+  return { type: options.muted ? 'nobody' : 'everyone' }
+}
+
+/**
+ * Refuses an audience the platform refuses, naming the rule.
+ *
+ * The platform answers each of these with `400 invalid_request`. They are
+ * checked here because a whisper list is usually assembled at runtime, and the
+ * reason is worth more than the status. A listed Session that is not in the
+ * room is deliberately not checked: the platform accepts it and drops it.
+ */
+function assertAudience(audience: RoomAudience, sessionUuid: SessionUuid): void {
+  if (audience.type === 'everyone' || audience.type === 'nobody') return
+  if (audience.type !== 'participants') {
+    throw new TypeError(
+      `Audience type must be everyone, nobody or participants, received ${String((audience as { type?: unknown }).type)}`,
+    )
+  }
+  const list = audience.participants ?? []
+  if (list.length === 0) {
+    throw new TypeError('A participants audience must list at least one participant; use nobody for silence')
+  }
+  const seen = new Set<string>()
+  for (const recipient of list) {
+    if (recipient.uuid === sessionUuid) {
+      throw new TypeError('A participants audience cannot list the participant itself')
+    }
+    if (seen.has(recipient.uuid)) {
+      throw new TypeError(`A participants audience lists ${recipient.uuid} twice`)
+    }
+    seen.add(recipient.uuid)
+    const volume = recipient.volume
+    if (volume !== undefined && (!Number.isInteger(volume) || volume < 1 || volume > 9)) {
+      throw new TypeError(`A whisper volume must be an integer between 1 and 9, received ${String(volume)}`)
+    }
+  }
+}
+
+function toRoomSummary(raw: any): RoomSummary {
+  return {
+    roomId: raw.room_id,
+    participantCount: raw.participant_count,
+    createdAt: raw.created_at,
+    voiceActivityEvents: Boolean(raw.voice_activity_events),
+    voiceActivityConfig: toRoomVoiceActivityConfig(raw.voice_activity_config),
+  }
+}
+
+function toRoomVoiceActivityConfig(raw: any): RoomVoiceActivityConfig | null {
+  if (!raw) return null
+  return { speechDurationMs: raw.speech_duration_ms, silenceDurationMs: raw.silence_duration_ms }
+}
+
+function toRoomParticipant(raw: any): RoomParticipant {
+  // A participant listed before 2026-11-04 only had `muted`; read either.
+  const audience: RoomAudience = raw.audience ?? { type: raw.muted ? 'nobody' : 'everyone' }
+  return { uuid: raw.uuid, audience, status: raw.status ?? null, muted: audience.type !== 'everyone' }
 }
 
 /**
@@ -1270,7 +1563,7 @@ export class RelayResource {
   async create(uuid: SessionUuid, options: RelayOptions, request?: CommandOptions): Promise<CommandAck> {
     assertCanonicalWss(options.url)
     return this.t
-      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/websocket-relay`, {
+      .request<any>('POST', this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/websocket-relay`), {
         ...cmd(request),
         body: {
           url: options.url,
@@ -1293,7 +1586,11 @@ export class RelayResource {
 
   delete(uuid: SessionUuid, options?: CommandOptions): Promise<CommandAck> {
     return this.t
-      .request<any>('DELETE', `/v1/sessions/${encodeURIComponent(uuid)}/websocket-relay`, cmd(options))
+      .request<any>(
+        'DELETE',
+        this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/websocket-relay`),
+        cmd(options),
+      )
       .then(toAck)
   }
 
@@ -1318,7 +1615,7 @@ export class RelayResource {
     return this.t
       .request<any>(
         'POST',
-        `/v1/sessions/${encodeURIComponent(uuid)}/websocket-relay/${action}`,
+        this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/websocket-relay/${action}`),
         cmd(options),
       )
       .then(toAck)
@@ -1402,28 +1699,89 @@ export class MessagesResource {
    * `VoiceQuotaExceededError` and nothing is submitted or counted.
    */
   async send(message: SendMessageOptions, options?: IdempotentCommandOptions): Promise<SmsMessage> {
-    const raw = await this.t.request<any>('POST', '/v1/messages', {
-      ...cmd(options),
-      body: {
-        channel: 'sms',
-        from: message.from,
-        to: message.to,
-        content: { type: 'text', text: message.text },
-      },
-    })
-    return toSmsMessage(raw)
+    const body =
+      message.channel === 'fax'
+        ? {
+            channel: 'fax',
+            from: message.from,
+            to: message.to,
+            content: { type: 'document', file_uuid: message.fileUuid },
+          }
+        : {
+            channel: 'sms',
+            from: message.from,
+            to: message.to,
+            content: { type: 'text', text: message.text },
+          }
+    const raw = await this.t.request<any>('POST', this.t.appPath('/messages'), { ...cmd(options), body })
+    // The 202 carries no from, to or content: fill them from the request.
+    return { from: message.from, to: message.to, ...stripUndefined(toSmsMessage(raw)) }
+  }
+
+  /**
+   * Send a PDF as a fax: a shorthand for `send({ channel: 'fax', ... })`.
+   *
+   * Faxes to one number go out one at a time, so a fax can stay `queued`
+   * behind others. `message.sending` fires when its first page starts,
+   * `message.progress` as more pages arrive, and `message.delivery_status`
+   * last; a fax never has `message.sent`.
+   */
+  sendFax(fax: Omit<SendFaxOptions, 'channel'>, options?: IdempotentCommandOptions): Promise<SmsMessage> {
+    return this.send({ channel: 'fax', ...fax }, options)
   }
 
   /** The latest known state. The right way to reconcile after a missed webhook. */
   async get(messageUuid: MessageUuid): Promise<SmsMessage> {
-    const raw = await this.t.request<any>('GET', `/v1/messages/${encodeURIComponent(messageUuid)}`)
+    const raw = await this.t.request<any>(
+      'GET',
+      this.t.appPath(`/messages/${encodeURIComponent(messageUuid)}`),
+    )
     return toSmsMessage(raw)
   }
 
-  async list(): Promise<SmsMessage[]> {
-    const raw = await this.t.request<any>('GET', '/v1/messages')
-    return (raw.messages ?? []).map(toSmsMessage)
+  /**
+   * One page of retained messages, newest first.
+   *
+   * Paginated since 2026-11-28: up to `pageSize` messages (1 to 200, default
+   * 50), with `nextPageToken` when more may remain. A page can be short or
+   * even empty with more to come, so stop only when there is no token.
+   */
+  async listPage(page: { pageSize?: number; pageToken?: string } = {}): Promise<MessagePage> {
+    const raw = await this.t.request<any>('GET', this.t.appPath('/messages'), {
+      query: { page_size: page.pageSize, page_token: page.pageToken },
+    })
+    return { messages: (raw.messages ?? []).map(toSmsMessage), nextPageToken: raw.next_page_token ?? null }
   }
+
+  /** Every retained message, newest first, fetched a page at a time as you iterate. */
+  async *iterate(page: { pageSize?: number } = {}): AsyncGenerator<SmsMessage> {
+    let pageToken: string | undefined
+    do {
+      const result = await this.listPage({ ...page, ...(pageToken ? { pageToken } : {}) })
+      yield* result.messages
+      pageToken = result.nextPageToken ?? undefined
+    } while (pageToken)
+  }
+
+  /**
+   * Every retained message, newest first.
+   *
+   * Until 2026-11-28 one request returned them all, or `413` when there were
+   * too many. The list is paginated now, so this follows every page to keep
+   * that meaning; use {@link listPage} or {@link iterate} for a large history.
+   */
+  async list(): Promise<SmsMessage[]> {
+    const all: SmsMessage[] = []
+    for await (const message of this.iterate({ pageSize: 200 })) all.push(message)
+    return all
+  }
+}
+
+/** One page of {@link MessagesResource.listPage}. */
+export interface MessagePage {
+  messages: SmsMessage[]
+  /** Pass unchanged as `pageToken` for the next page; null on the last. */
+  nextPageToken: string | null
 }
 
 /**
@@ -1440,17 +1798,159 @@ export function smsQuotaUnits(text: string): number {
 }
 
 function toSmsMessage(raw: any): SmsMessage {
+  const content = raw.content
   return {
     messageUuid: raw.message_uuid,
     channel: raw.channel,
     direction: raw.direction,
     from: raw.from,
     to: raw.to,
-    text: raw.content?.text,
+    text: content?.type === 'document' ? undefined : content?.text,
+    document: content?.type === 'document' ? toMessageDocument(content) : undefined,
+    pages: raw.pages,
+    pagesDelivered: raw.pages_delivered,
     sendingStatus: raw.sending_status,
     deliveryStatus: raw.delivery_status,
     createdAt: raw.created_at,
     updatedAt: raw.updated_at,
+  }
+}
+
+function toMessageDocument(raw: any): MessageDocument {
+  return {
+    fileUuid: raw.file_uuid,
+    ...(raw.media_url !== undefined ? { mediaUrl: raw.media_url } : {}),
+    ...(raw.expires_at !== undefined ? { expiresAt: raw.expires_at } : {}),
+  }
+}
+
+function stripUndefined<T extends object>(value: T): T {
+  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T
+}
+
+const CLIENT_IDENTITY = /^[a-z0-9._-]{1,64}$/
+
+/**
+ * Browser calling: tokens a browser uses to connect as an `identity` over SIP
+ * over WebSocket, place calls and be dialled. Since 2026-11-05, and only once
+ * support has approved browser calling for the application.
+ *
+ * Each call a browser makes or takes is an ordinary Session of type `webrtc`.
+ * An identity may hold two live tokens, which is what lets a token be rotated
+ * without dropping the user: create the new one, switch the client to it, then
+ * revoke the old. A newer token that connects replaces the device on the older
+ * one.
+ */
+export class ClientTokensResource {
+  constructor(private readonly t: Transport) {}
+
+  /**
+   * Create a token. `409` when the identity already holds two live tokens.
+   * Call this from your server only, and send the result to that user's
+   * browser.
+   */
+  async create(
+    options: CreateClientTokenOptions,
+    request?: IdempotentCommandOptions,
+  ): Promise<CreatedClientToken> {
+    if (!CLIENT_IDENTITY.test(options.identity)) {
+      throw new TypeError('clientTokens.create(): identity must be 1 to 64 of a-z, 0-9, ".", "_" or "-"')
+    }
+    const raw = await this.t.request<any>('POST', this.t.appPath('/client_tokens'), {
+      ...cmd(request),
+      body: {
+        identity: options.identity,
+        ...(options.ttlSeconds !== undefined ? { ttl_seconds: options.ttlSeconds } : {}),
+      },
+    })
+    return {
+      clientTokenId: raw.client_token_id,
+      identity: raw.identity,
+      protocol: raw.protocol,
+      wsUrl: raw.ws_url,
+      sipUri: raw.sip_uri,
+      username: raw.username,
+      password: raw.password,
+      iceServers: raw.ice_servers ?? [],
+      createdAt: raw.created_at,
+      expiresAt: raw.expires_at,
+    }
+  }
+
+  /** The application's live tokens, optionally of one identity. */
+  async list(filter: { identity?: string } = {}): Promise<ClientToken[]> {
+    const raw = await this.t.request<any>('GET', this.t.appPath('/client_tokens'), {
+      query: { identity: filter.identity },
+    })
+    return (raw.client_tokens ?? []).map(toClientToken)
+  }
+
+  async get(clientTokenId: ClientTokenId): Promise<ClientToken> {
+    const raw = await this.t.request<any>(
+      'GET',
+      this.t.appPath(`/client_tokens/${encodeURIComponent(clientTokenId)}`),
+    )
+    return toClientToken(raw)
+  }
+
+  /**
+   * Stop a token from authenticating new connections. A call already in
+   * progress on it continues: end it with `sessions.hangup()` if it must stop.
+   */
+  async revoke(clientTokenId: ClientTokenId, request?: CommandOptions): Promise<void> {
+    await this.t.request(
+      'DELETE',
+      this.t.appPath(`/client_tokens/${encodeURIComponent(clientTokenId)}`),
+      cmd(request),
+    )
+  }
+}
+
+function toClientToken(raw: any): ClientToken {
+  return {
+    clientTokenId: raw.client_token_id,
+    identity: raw.identity,
+    registered: Boolean(raw.registered),
+    lastUsedAt: raw.last_used_at ?? null,
+    createdAt: raw.created_at,
+    expiresAt: raw.expires_at,
+  }
+}
+
+/** What {@link FilesResource.upload} accepts: the PDF bytes. */
+export type FileBody = Blob | ArrayBuffer | Uint8Array
+
+/**
+ * Short-lived PDF uploads, to send as faxes. Since 2026-11-18.
+ *
+ * Fax must be enabled for the application, and the key needs the `fax`
+ * permission.
+ */
+export class FilesResource {
+  constructor(private readonly t: Transport) {}
+
+  /**
+   * Store a PDF of at most 25 MB and return its `fileUuid`.
+   *
+   * The `201` confirms a PDF was stored, not that it can be faxed. Uploads
+   * take no idempotency key, so a retry after a lost response may store a
+   * second copy; the copy is harmless and expires on its own.
+   */
+  async upload(pdf: FileBody, options: { filename?: string } = {}): Promise<UploadedFile> {
+    const blob = pdf instanceof Blob ? pdf : new Blob([pdf as ArrayBuffer], { type: 'application/pdf' })
+    const form = new FormData()
+    form.append('file', blob, options.filename ?? 'document.pdf')
+    const raw = await this.t.request<any>('POST', this.t.appPath('/files'), {
+      form,
+      idempotencyKey: null,
+      operationId: null,
+    })
+    return {
+      fileUuid: raw.file_uuid,
+      mediaType: raw.media_type,
+      sizeBytes: raw.size_bytes,
+      expiresAt: raw.expires_at,
+    }
   }
 }
 
@@ -1544,7 +2044,7 @@ export class PaymentsResource {
       body.prompt_files = options.promptFiles
     }
     return this.t
-      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/payment/${kind}/collect`, {
+      .request<any>('POST', this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/payment/${kind}/collect`), {
         ...cmd(request),
         body,
       })
@@ -1603,7 +2103,7 @@ export class PaymentsResource {
       )
     }
     return this.t
-      .request<any>('POST', `/v1/sessions/${encodeURIComponent(uuid)}/payment/charges`, {
+      .request<any>('POST', this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/payment/charges`), {
         ...cmd(options),
         maxRetries: 0,
         body: {
@@ -1647,10 +2147,14 @@ export class PaymentsResource {
 
   #cancel(uuid: SessionUuid, kind: 'card' | 'cvv', options?: CommandOptions): Promise<CommandAck> {
     return this.t
-      .request<any>('DELETE', `/v1/sessions/${encodeURIComponent(uuid)}/payment/${kind}/collect`, {
-        ...cmd(options),
-        idempotencyKey: null,
-      })
+      .request<any>(
+        'DELETE',
+        this.t.appPath(`/sessions/${encodeURIComponent(uuid)}/payment/${kind}/collect`),
+        {
+          ...cmd(options),
+          idempotencyKey: null,
+        },
+      )
       .then(toAck)
   }
 }
@@ -1673,7 +2177,7 @@ export class AppResource {
   constructor(private readonly t: Transport) {}
 
   async get(): Promise<AppConfiguration> {
-    const raw = await this.t.request<any>('GET', '/api/v1/app')
+    const raw = await this.t.request<any>('GET', this.t.appPath(''))
     return {
       appUuid: raw.app_uuid,
       webhookUrl: raw.webhook_url ?? null,
@@ -1681,8 +2185,10 @@ export class AppResource {
       inboundPhoneNumbers: raw.inbound_phone_numbers ?? [],
       outboundCallerIds: raw.outbound_caller_ids ?? [],
       smsIdentities: raw.sms_identities ?? [],
+      faxNumbers: raw.fax_numbers ?? [],
+      inboundFaxNumbers: raw.inbound_fax_numbers ?? [],
       limits: {
-        maxRooms: raw.limits?.max_rooms,
+        maxRooms: raw.limits?.max_rooms ?? null,
         maxParticipantsPerRoom: raw.limits?.max_participants_per_room ?? null,
         monthlyCallMinutes: raw.limits?.monthly_call_minutes,
         monthlyDialAttempts: raw.limits?.monthly_dial_attempts,
@@ -1695,17 +2201,24 @@ export class AppResource {
   /**
    * Change part of the configuration.
    *
-   * A genuine PATCH: an omitted field is left alone. `webhookUrl: null` clears
-   * the endpoint, which stops webhook delivery entirely, so it is spelled as an
-   * explicit null rather than reachable by omission.
+   * A JSON Merge Patch since 2026-11-11: an omitted field is left alone and an
+   * empty patch changes nothing. `webhookUrl: null` clears the endpoint, which
+   * stops webhook delivery entirely, so it is spelled as an explicit null
+   * rather than reachable by omission. An empty string is refused with `400`
+   * since the same date, and here before it is sent.
    *
    * The route answers 204 with no body, so there is nothing to return. Call
    * {@link get} if you want to read back what stuck.
    */
   async update(patch: { webhookUrl?: string | null }, options?: CommandOptions): Promise<void> {
     const body: Record<string, unknown> = {}
+    if (patch.webhookUrl === '') {
+      throw new TypeError(
+        'update(): webhookUrl must be a URL, or null to stop webhooks; an empty string is refused',
+      )
+    }
     if ('webhookUrl' in patch) body.webhook_url = patch.webhookUrl
-    await this.t.request<any>('PATCH', '/api/v1/app', { ...cmd(options), body })
+    await this.t.request<any>('PATCH', this.t.appPath(''), { ...cmd(options), body })
   }
 
   /** The webhook endpoint alone, for the common case. */

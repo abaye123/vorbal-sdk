@@ -60,18 +60,10 @@ function failing(status: number, body: Record<string, unknown>) {
 const dial = { to: '+972500000000', from: '+972747713905', ringTimeoutSec: 30, maxDurationSec: 60 }
 
 describe('outbound trunk selection (2026-10-21)', () => {
-  it('leaves trunk_id and caller_id_session_uuid off the wire unless asked', async () => {
-    // The live gateway rejected both with 422 "not allowed" on 2026-10-26, so
-    // sending them by default would break every dial.
-    const { client, calls } = capturing({ session_uuid: 's-1', status: 'dialing' })
+  it('sends only the documented fields of a plain dial', async () => {
+    const { client, calls } = capturing({ session_uuid: 's-1', status: 'in_progress' })
     await client.sessions.dial(dial)
     expect(Object.keys(calls[0]!.body).sort()).toEqual(['from', 'max_duration_sec', 'ring_timeout_sec', 'to'])
-  })
-
-  it('sends them under their wire names when set', async () => {
-    const { client, calls } = capturing({ session_uuid: 's-1', status: 'dialing' })
-    await client.sessions.dial({ ...dial, trunkId: 'hot-1', callerIdSessionUuid: 'sess-in' })
-    expect(calls[0]!.body).toMatchObject({ trunk_id: 'hot-1', caller_id_session_uuid: 'sess-in' })
   })
 
   it('treats 529 overload as unavailable and retryable', () => {
@@ -229,15 +221,15 @@ describe('session details', () => {
   it('reads state, the documented name, and still fills the deprecated status', async () => {
     const { client } = capturing({
       session_uuid: 's-1',
-      state: 'answered',
+      state: 'established',
       type: 'phone_in',
       caller_id: '+972500000000',
       did: '+972747713905',
       created_at: '2026-10-26T10:00:00Z',
     })
     const details = await client.sessions.get('s-1')
-    expect(details.state).toBe('answered')
-    expect(details.status).toBe('answered')
+    expect(details.state).toBe('established')
+    expect(details.status).toBe('established')
   })
 
   it('falls back to status from an older deployment', async () => {

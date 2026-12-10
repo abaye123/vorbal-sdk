@@ -47,7 +47,7 @@ Three events tell the story:
 ```ts
 const wait = events.waitFor({
   sessionUuid,
-  resolveOn: ['session.answered'],
+  resolveOn: ['session.established'],
   rejectOn: ['session.ended'],
   timeoutMs: (30 + 15) * 1000,     // ring timeout plus setup headroom
 })

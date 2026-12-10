@@ -24,7 +24,7 @@ Operation-UUID: 9c4b...             <- your correlation id
 Then, some time later, at your webhook endpoint:
 
 ```json
-{ "event": "session.answered", "session_uuid": "...", "operation_uuid": "9c4b..." }
+{ "event": "session.established", "session_uuid": "...", "operation_uuid": "9c4b..." }
 ```
 
 The `202` means the gateway validated your request and queued the work. Between
@@ -47,7 +47,7 @@ Two rules follow:
   Sending `operation_uuid` in the body now fails with a flat
   `400 Invalid request body` that does not name the offending field.
 
-Not every event carries one. `session.answered` and `session.ended` describe the
+Not every event carries one. `session.established` and `session.ended` describe the
 call rather than a command, so they are correlated by session UUID instead. The
 router handles both.
 
