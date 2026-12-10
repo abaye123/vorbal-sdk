@@ -342,7 +342,10 @@ export class Call {
     }
   }
 
-  /** Every recording this call has, in progress or finished. */
+  /**
+   * The recordings this call has active or stopping. A finished one is not
+   * listed: keep the URL that `stop()` resolves with.
+   */
   recordings(): Promise<SessionRecording[]> {
     return this.#deps.recording.list(this.sessionUuid)
   }

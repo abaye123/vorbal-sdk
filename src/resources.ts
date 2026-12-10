@@ -984,7 +984,10 @@ export class RecordingResource {
     return { ...toAck(raw), recordingUuid: raw.recording_uuid }
   }
 
-  /** Every recording the session has, in progress or finished. */
+  /**
+   * The session's active and stopping recordings. A finished one is not listed:
+   * keep the URL from its `recording.ended`.
+   */
   async list(uuid: SessionUuid): Promise<SessionRecording[]> {
     const raw = await this.t.request<any>(
       'GET',

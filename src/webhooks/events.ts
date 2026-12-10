@@ -155,6 +155,11 @@ export interface SessionEndedEvent extends EventBase {
   type: SessionType
   answered: boolean
   hangupCause: HangupCause
+  /**
+   * Which end of the call, not which program: on an outbound call your own side
+   * is the `caller`, so `call.hangup()` there reports `caller` (seen live on
+   * 2026-12-10).
+   */
   hangupBy: HangupBy
   /** Human-readable and subject to change. Branch on `hangupCause` instead. */
   hangupDescription: string
