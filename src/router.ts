@@ -75,6 +75,13 @@ export interface WaitOptions {
   sessionUuid?: string | null
   /** Match events for this room. Room lifecycle events carry no session at all. */
   roomId?: string | null
+  /**
+   * Match events of this recording, and nothing else: it outranks the other
+   * keys. Every event of a recording carries the id of the command that
+   * *started* it, so a wait for what a stop causes cannot use its own id, and
+   * the session is too wide when several recordings run at once.
+   */
+  recordingUuid?: string | null
   /** Event names that settle the wait successfully. */
   resolveOn: readonly VoiceEventName[]
   /** Event names that settle it as a failure. */
@@ -344,10 +351,14 @@ export class VoiceCommandFailedError extends Error {
 /**
  * An event matches a wait when the correlation lines up.
  *
- * Correlation id is preferred. Session is the fallback for events that carry no
+ * A recording id decides alone, see {@link WaitOptions.recordingUuid}. Otherwise
+ * the correlation id is preferred. Session is the fallback for events that carry no
  * id at all, such as `session.ended`, or only sometimes, such as `session.established`.
  */
 function matches(event: VoiceEvent, options: WaitOptions): boolean {
+  if (options.recordingUuid) {
+    return (event as { recordingUuid?: string }).recordingUuid === options.recordingUuid
+  }
   if (options.operationId) {
     const eventOperation = operationIdOf(event)
     if (eventOperation) return eventOperation === options.operationId

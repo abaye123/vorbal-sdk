@@ -859,3 +859,50 @@ describe('session usage (2026-11-14)', () => {
     expect(error.retryable).toBe(true)
   })
 })
+
+/**
+ * Found on a live call on 2026-12-10: every recording event carries the id of
+ * the command that started the recording, so a stop that waited for its own id
+ * timed out while the event had long arrived.
+ */
+describe('stopping a recording (live, 2026-12-10)', () => {
+  const tick = () => new Promise((r) => setTimeout(r, 0))
+  const recordingEvent = (event: string, fields: Record<string, unknown>) =>
+    normaliseEvent(
+      { aud: 'app_test', event, media_url: 'm', expires_at: 'e', timestamp: 't', ...fields },
+      null,
+    )
+
+  for (const [kind, scope] of [
+    ['session', { session_uuid: 'sess-1' }],
+    ['room', { room_id: 'room-1' }],
+  ] as const) {
+    it(`resolves a ${kind} recording's stop on the event that carries the start id`, async () => {
+      const { client, calls, events } = capturing()
+      const owner = kind === 'session' ? client.call('sess-1') : client.room('room-1')
+
+      const starting = owner.record()
+      await tick()
+      const startId = calls[0]!.operationId
+      expect(startId).toBeDefined()
+      const ids = { ...scope, operation_uuid: startId, recording_uuid: 'rec_1' }
+      await events.dispatch(recordingEvent('recording.became_available', ids))
+      const recording = await starting
+
+      let settled = false
+      const stopping = recording.stop().finally(() => (settled = true))
+      await tick()
+      expect(calls[1]!.operationId).not.toBe(startId)
+
+      // Another recording of the same owner ending is not this one ending.
+      await events.dispatch(
+        recordingEvent('recording.ended', { ...scope, operation_uuid: 'other', recording_uuid: 'rec_2' }),
+      )
+      await tick()
+      expect(settled).toBe(false)
+
+      await events.dispatch(recordingEvent('recording.ended', { ...ids, duration: 12 }))
+      await expect(stopping).resolves.toMatchObject({ recordingUuid: 'rec_1', duration: 12 })
+    })
+  }
+})

@@ -326,7 +326,12 @@ export class Call {
       stop: () =>
         router.runCommand<RecordingEndedEvent>(
           (operationId) => deps.recording.stop(sessionUuid, recordingUuid, { operationId }),
-          { sessionUuid, resolveOn: ['recording.ended'], rejectOn: ['recording.failed'], timeoutMs: 30_000 },
+          {
+            recordingUuid,
+            resolveOn: ['recording.ended'],
+            rejectOn: ['recording.failed'],
+            timeoutMs: 30_000,
+          },
         ),
       mask: async () => {
         await deps.recording.mask(sessionUuid, recordingUuid)

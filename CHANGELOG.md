@@ -10,12 +10,12 @@ note which changes were forced by the platform. Those are the ones worth reading
 twice: a platform-driven change can be breaking for you even when it is only a
 patch here.
 
-## [0.5.0] - 2026-12-09
+## [0.5.0] - 2026-12-10
 
 Follows the platform from 2026-11-04 to 2026-12-08, and adds the Management API.
 Checked against the live API on 2026-12-09 with read-only requests and
-requests aimed at sessions that do not exist; no call was placed and nothing
-was changed.
+requests aimed at sessions that do not exist, and on 2026-12-10 with one
+answered outbound call whose signed webhooks this library received.
 
 - *Verified:* every one of the 62 Voice API and 58 Management API operations
   the library calls exists on `api.vorbal.io`, and the old `POST` of
@@ -38,9 +38,27 @@ was changed.
   direction, and most digit-collection regex rules, only after finding the
   session. The local guards follow the documentation. The regex length limit
   is checked first and was confirmed.
-- *Not verified:* responses of live commands and the events they produce. The
-  Management API reads that the key may perform (`apps`, `tickets`) parse;
-  the rest answered `403` for this key's permissions.
+- *Verified on the call:* `dial`, `session.created`,
+  `session.early_media_started` and `session.established` with `type`, a `dual`
+  recording starting, `call.play()` of a WAV with the single-file offsets on
+  `playback.stopped`, `call.gather()`, and `dtmf.received`. An unanswered dial
+  ended with `hangupCause: 'timeout'`. The call also exposed the recording bug
+  under *Fixed*; the fix itself is covered by tests, not yet by a second call.
+- *Not verified:* rooms, audiences, fax, messages, forwarding, live streams and
+  browser calling in real use. The Management API reads that the key may
+  perform (`apps`, `tickets`) parse; the rest answered `403` for this key's
+  permissions.
+
+### Fixed
+
+- `stop()` on a recording from `call.record()` or `room.record()` always timed
+  out after 30 seconds, although the recording did stop: it waited for its own
+  correlation id, while every recording event carries the id of the command
+  that started the recording. It now waits for the recording itself, through the
+  new `recordingUuid` of `WaitOptions`, so a second recording ending at the same
+  moment cannot settle it either.
+- `room.record()` did not send the correlation id it waited for, so it could not
+  recognise its own `recording.became_available`.
 
 ### Changed
 

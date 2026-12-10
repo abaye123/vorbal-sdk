@@ -326,7 +326,7 @@ export class Room {
   async record(options: { timeoutMs?: number } = {}): Promise<RoomRecordingHandle> {
     const router = this.#router('record')
     const available = await router.runCommand<RecordingBecameAvailableEvent>(
-      () => this.#deps.rooms.startRecording(this.roomId),
+      (operationId) => this.#deps.rooms.startRecording(this.roomId, { operationId }),
       {
         roomId: this.roomId,
         resolveOn: ['recording.became_available'],
@@ -343,11 +343,15 @@ export class Room {
       mediaUrl: available.mediaUrl ?? available.pullUrl!,
       expiresAt: available.expiresAt,
       stop: () =>
-        router.runCommand<RecordingEndedEvent>(() => deps.rooms.stopRecording(roomId), {
-          roomId,
-          resolveOn: ['recording.ended'],
-          timeoutMs: 30_000,
-        }),
+        router.runCommand<RecordingEndedEvent>(
+          (operationId) => deps.rooms.stopRecording(roomId, { operationId }),
+          {
+            recordingUuid: available.recordingUuid,
+            resolveOn: ['recording.ended'],
+            rejectOn: ['recording.failed'],
+            timeoutMs: 30_000,
+          },
+        ),
     }
   }
 
