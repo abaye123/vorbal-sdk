@@ -23,6 +23,8 @@ up fax pool.
   imports, including the subpaths (`/management`, `/webhooks`, `/express`,
   `/fastify` and the others). A scoped name keeps it from passing for an
   official Vorbal package; the README says it is unofficial.
+- The library is licensed under LGPL-3.0-or-later and published to npm. It was
+  private and unlicensed before.
 
 ### Added
 

@@ -224,3 +224,11 @@ it on every push and keeps it as a downloadable `docs-site` artifact.
 `check:contract` exists because this contract moves quickly. Within two days of
 writing this library the media-asset endpoints were replaced by plain URLs, and
 the correlation id moved from the request body to a header. Both were breaking.
+
+---
+
+## License
+
+[LGPL-3.0-or-later](./LICENSE). You may use the library in closed-source
+software; changes to the library itself that you distribute must be released
+under the same licence.

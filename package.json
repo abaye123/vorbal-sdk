@@ -1,10 +1,9 @@
 {
   "name": "@abaye123/vorbal-sdk",
   "version": "0.5.1",
-  "private": true,
   "description": "Typed Node client for the Voice Platform telephony API",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "LGPL-3.0-or-later",
   "publishConfig": {
     "access": "public"
   },
@@ -17,7 +16,8 @@
     "README.md",
     "README.he.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "COPYING"
   ],
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
