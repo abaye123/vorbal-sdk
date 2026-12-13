@@ -50,7 +50,8 @@ export interface BillingPackage {
   plan: string
   /** The plan's name, when it has one. */
   name: string | null
-  product: 'call_minutes' | 'outbound_minutes' | 'monthly_fee' | 'fax_line' | 'fax_inbound_line' | (string & {})
+  product:
+    'call_minutes' | 'outbound_minutes' | 'monthly_fee' | 'fax_line' | 'fax_inbound_line' | (string & {})
   /**
    * Minutes it adds to the cycle; sent faxes for a `fax_line`; 1 for a monthly
    * fee and a `fax_inbound_line`.
