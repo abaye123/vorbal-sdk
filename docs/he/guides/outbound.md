@@ -75,7 +75,7 @@ try {
 `hangupDescription` קריא לבני אדם ומוצהר במפורש כנתון לשינוי.
 
 ```ts
-import { HANGUP_CAUSES, type HangupCause } from 'vorbal-sdk'
+import { HANGUP_CAUSES, type HangupCause } from '@abaye123/vorbal-sdk'
 ```
 
 | סיבה | לנסות שוב? | למה |

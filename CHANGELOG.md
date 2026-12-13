@@ -16,6 +16,14 @@ Follows the platform changes of 2026-12-10 and 2026-12-11. Not probed live: a
 `402` needs an account whose billing is blocked, and the fax limit needs a used
 up fax pool.
 
+### Changed (packaging)
+
+- **Breaking for imports:** the package is published to npm as
+  `@abaye123/vorbal-sdk`. Replace `vorbal-sdk` with `@abaye123/vorbal-sdk` in
+  imports, including the subpaths (`/management`, `/webhooks`, `/express`,
+  `/fastify` and the others). A scoped name keeps it from passing for an
+  official Vorbal package; the README says it is unofficial.
+
 ### Added
 
 - `VoiceBillingBlockedError` for `402` (platform-driven, 2026-12-11). Dialling a

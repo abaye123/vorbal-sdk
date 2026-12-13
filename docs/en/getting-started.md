@@ -61,7 +61,7 @@ than pasting it into a config file once.
 ## 3. Install
 
 ```bash
-npm install vorbal-sdk
+npm install @abaye123/vorbal-sdk
 ```
 
 The web-framework and Redis adapters are optional peers. Install only the one
@@ -78,8 +78,8 @@ npm install redis         # only for more than one instance
 
 ```ts
 import express from 'express'
-import { VoiceClient, EventRouter } from 'vorbal-sdk'
-import { expressWebhooks } from 'vorbal-sdk/express'
+import { VoiceClient, EventRouter } from '@abaye123/vorbal-sdk'
+import { expressWebhooks } from '@abaye123/vorbal-sdk/express'
 
 const events = new EventRouter()
 const voice = new VoiceClient({
@@ -172,7 +172,7 @@ That leaves a gap between "the sentence I want the caller to hear" and "a public
 WAV URL". `AudioSource` is that gap:
 
 ```ts
-import { EdgeTtsAudioSource } from 'vorbal-sdk/tts'
+import { EdgeTtsAudioSource } from '@abaye123/vorbal-sdk/tts'
 
 const audio = new EdgeTtsAudioSource({
   cacheDir: './public/tts',

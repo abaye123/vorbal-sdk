@@ -5,7 +5,7 @@ import { WebhookHandler, type HandlerOptions } from '../webhooks/handler.js'
  *
  * ```ts
  * import express from 'express'
- * import { expressWebhooks } from 'vorbal-sdk/express'
+ * import { expressWebhooks } from '@abaye123/vorbal-sdk/express'
  *
  * const app = express()
  * app.post(

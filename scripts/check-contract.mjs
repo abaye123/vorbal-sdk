@@ -18,7 +18,7 @@
  *   node scripts/check-contract.mjs --update   accept the current contract
  *
  * Both take `--spec management` to check the Management API, which
- * `vorbal-sdk/management` wraps, against its own snapshot instead. Without it
+ * `@abaye123/vorbal-sdk/management` wraps, against its own snapshot instead. Without it
  * the Voice API is checked, as before.
  */
 

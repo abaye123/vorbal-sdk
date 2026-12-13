@@ -131,7 +131,7 @@ await call.play(await audio.resolve([
 
 ### מימוש עובד
 
-`EdgeTtsAudioSource`, תחת `vorbal-sdk/tts`, משתמש בקולות ההקראה של
+`EdgeTtsAudioSource`, תחת `@abaye123/vorbal-sdk/tts`, משתמש בקולות ההקראה של
 Microsoft Edge. חינם, בלי מפתח API, ועם קולות עבריים באמת טובים, ולכן זה המימוש
 שנשלח.
 
@@ -140,7 +140,7 @@ npm install msedge-tts ffmpeg-static
 ```
 
 ```ts
-import { EdgeTtsAudioSource } from 'vorbal-sdk/tts'
+import { EdgeTtsAudioSource } from '@abaye123/vorbal-sdk/tts'
 
 const audio = new EdgeTtsAudioSource({
   cacheDir: './public/tts',

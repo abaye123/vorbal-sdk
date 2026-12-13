@@ -3,7 +3,7 @@
 The Voice API runs calls inside one application. The Management API runs the
 account around them: the organization, its apps, keys, numbers, sender IDs,
 members, audit log, support tickets, usage and billing. This library wraps it
-as a separate entry point, `vorbal-sdk/management`, so code that only places
+as a separate entry point, `@abaye123/vorbal-sdk/management`, so code that only places
 calls never loads it.
 
 ---
@@ -11,7 +11,7 @@ calls never loads it.
 ## Connecting
 
 ```ts
-import { ManagementClient } from 'vorbal-sdk/management'
+import { ManagementClient } from '@abaye123/vorbal-sdk/management'
 
 const mgmt = new ManagementClient({ apiKey: process.env.VORBAL_ORG_KEY! })
 ```
@@ -124,7 +124,7 @@ message. Every Management API error carries a `support_id`, which is on
 `error.supportId`, and a ticket can quote it directly:
 
 ```ts
-import { VoiceError } from 'vorbal-sdk/management'
+import { VoiceError } from '@abaye123/vorbal-sdk/management'
 
 try {
   await acme.verifications.create({ number: '+18005550100' })

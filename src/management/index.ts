@@ -1,5 +1,5 @@
 /**
- * `vorbal-sdk/management`: a typed client for the Vorbal Management API.
+ * `@abaye123/vorbal-sdk/management`: a typed client for the Vorbal Management API.
  *
  * @module
  */

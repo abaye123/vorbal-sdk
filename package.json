@@ -1,10 +1,13 @@
 {
-  "name": "vorbal-sdk",
+  "name": "@abaye123/vorbal-sdk",
   "version": "0.5.1",
   "private": true,
   "description": "Typed Node client for the Voice Platform telephony API",
   "type": "module",
   "license": "UNLICENSED",
+  "publishConfig": {
+    "access": "public"
+  },
   "engines": {
     "node": ">=20"
   },

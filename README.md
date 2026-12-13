@@ -2,10 +2,14 @@
 
 Typed Node client for the Voice Platform telephony API.
 
+> **Unofficial.** This is an independent client library. It is not made,
+> endorsed or supported by Vorbal. "Vorbal" is used only to name the API it
+> talks to.
+
 [עברית](./README.he.md) · [Documentation](./docs/en/) · [תיעוד בעברית](./docs/he/)
 
 ```bash
-npm install vorbal-sdk
+npm install @abaye123/vorbal-sdk
 ```
 
 Node 20 or newer. No runtime dependencies: `fetch` and `node:crypto` are built in.
@@ -17,7 +21,7 @@ Node 20 or newer. No runtime dependencies: `fetch` and `node:crypto` are built i
 **Layer 1** maps one to one onto the HTTP API. No magic, full control.
 
 ```ts
-import { VoiceClient } from 'vorbal-sdk'
+import { VoiceClient } from '@abaye123/vorbal-sdk'
 
 const voice = new VoiceClient({ appUuid, apiKey })
 
@@ -55,8 +59,8 @@ endpoint to an `EventRouter` and hand the same router to the client:
 
 ```ts
 import express from 'express'
-import { VoiceClient, EventRouter } from 'vorbal-sdk'
-import { expressWebhooks } from 'vorbal-sdk/express'
+import { VoiceClient, EventRouter } from '@abaye123/vorbal-sdk'
+import { expressWebhooks } from '@abaye123/vorbal-sdk/express'
 
 const events = new EventRouter()
 const voice = new VoiceClient({ appUuid, apiKey, events })
@@ -121,7 +125,7 @@ Typed by the platform's stable `code`, never by the message text, which the
 docs say may change without notice.
 
 ```ts
-import { VoiceRateLimitError, VoiceRoomFullError } from 'vorbal-sdk'
+import { VoiceRateLimitError, VoiceRoomFullError } from '@abaye123/vorbal-sdk'
 
 try {
   await voice.rooms.addMember(roomId, sessionUuid)
@@ -159,7 +163,7 @@ command may be issued by instance A while the delivery lands on instance B:
 
 ```ts
 import { createClient } from 'redis'
-import { RedisEventTransport, RedisDedupStore } from 'vorbal-sdk/redis'
+import { RedisEventTransport, RedisDedupStore } from '@abaye123/vorbal-sdk/redis'
 
 const redis = createClient(); await redis.connect()
 
@@ -176,7 +180,7 @@ numbers, members, usage, billing), is a separate entry point with its own
 client and an organization key (`sk_...`):
 
 ```ts
-import { ManagementClient } from 'vorbal-sdk/management'
+import { ManagementClient } from '@abaye123/vorbal-sdk/management'
 
 const mgmt = new ManagementClient({ apiKey: process.env.VORBAL_ORG_KEY! })
 const { items: [org] } = await mgmt.organizations.list()

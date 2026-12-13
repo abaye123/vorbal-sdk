@@ -2,10 +2,13 @@
 
 לקוח Node מוקלד ל-API הטלפוניה של Voice Platform.
 
+> **לא רשמי.** זו ספריית לקוח עצמאית. היא לא נכתבה, לא מאושרת ולא נתמכת על ידי
+> Vorbal. השם "Vorbal" משמש רק כדי לציין את ה-API שהיא מדברת איתו.
+
 [English](./README.md) · [תיעוד](./docs/he/) · [Documentation](./docs/en/)
 
 ```bash
-npm install vorbal-sdk
+npm install @abaye123/vorbal-sdk
 ```
 
 דורש Node 20 ומעלה. **אפס תלויות ריצה** - `fetch` ו-`node:crypto` מובנים.
@@ -17,7 +20,7 @@ npm install vorbal-sdk
 **שכבה 1** ממופה אחד לאחד ל-API. בלי קסמים, עם שליטה מלאה.
 
 ```ts
-import { VoiceClient } from 'vorbal-sdk'
+import { VoiceClient } from '@abaye123/vorbal-sdk'
 
 const voice = new VoiceClient({ appUuid, apiKey })
 
@@ -54,8 +57,8 @@ await call.hangup()
 
 ```ts
 import express from 'express'
-import { VoiceClient, EventRouter } from 'vorbal-sdk'
-import { expressWebhooks } from 'vorbal-sdk/express'
+import { VoiceClient, EventRouter } from '@abaye123/vorbal-sdk'
+import { expressWebhooks } from '@abaye123/vorbal-sdk/express'
 
 const events = new EventRouter()
 const voice = new VoiceClient({ appUuid, apiKey, events })
@@ -117,7 +120,7 @@ app.post(
 במפורש שעשוי להשתנות בלי הודעה.
 
 ```ts
-import { VoiceRateLimitError, VoiceRoomFullError } from 'vorbal-sdk'
+import { VoiceRateLimitError, VoiceRoomFullError } from '@abaye123/vorbal-sdk'
 
 try {
   await voice.rooms.addMember(roomId, sessionUuid)
@@ -153,7 +156,7 @@ try {
 
 ```ts
 import { createClient } from 'redis'
-import { RedisEventTransport, RedisDedupStore } from 'vorbal-sdk/redis'
+import { RedisEventTransport, RedisDedupStore } from '@abaye123/vorbal-sdk/redis'
 
 const redis = createClient(); await redis.connect()
 
@@ -169,7 +172,7 @@ expressWebhooks({ appUuid, router: events, dedup: new RedisDedupStore({ client: 
 חברים, שימוש וחיוב), הוא נקודת כניסה נפרדת עם client משלה ומפתח ארגון (`sk_...`):
 
 ```ts
-import { ManagementClient } from 'vorbal-sdk/management'
+import { ManagementClient } from '@abaye123/vorbal-sdk/management'
 
 const mgmt = new ManagementClient({ apiKey: process.env.VORBAL_ORG_KEY! })
 const { items: [org] } = await mgmt.organizations.list()
