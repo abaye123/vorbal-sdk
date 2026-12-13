@@ -497,6 +497,19 @@ that sleeps and retries on rate limits does not spin on it for weeks. The SMS
 quota counts one unit per 70 characters, not one per message; `smsQuotaUnits`
 tells you the cost before you send.
 
+Since 2026-12-11 a fax sent after the account's fax pool is used up answers
+**429** "The monthly fax limit is reached". The changelog does not name its
+`code`, so the library treats any `429` from sending a message as a
+`VoiceQuotaExceededError` unless it says `rate_limited`.
+
+Billing that blocks outbound calls is no longer a quota. Since 2026-12-11
+dialling a phone number then answers **402** (`VoiceBillingBlockedError`) with
+`package_required`, `package_exhausted`, `spending_limit_reached` or
+`payment_overdue`, and places no call. Show its `message` to the account owner:
+it says exactly what to fix. Waiting for the next month does not help, and calls
+are accepted again about a minute after the cause is fixed, with the same
+`Idempotency-Key` if you like. Calls to client identities are not affected.
+
 ---
 
 ## Ring timeout starts before the phone rings

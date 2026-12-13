@@ -61,6 +61,7 @@ export {
   VoiceValidationError,
   VoiceRateLimitError,
   VoiceQuotaExceededError,
+  VoiceBillingBlockedError,
   VoiceUnavailableError,
   VoicePlaybackSourceError,
   VoiceConnectionError,

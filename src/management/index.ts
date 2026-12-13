@@ -159,6 +159,7 @@ export * from './billing.js'
  */
 export {
   VoiceAuthError,
+  VoiceBillingBlockedError,
   VoiceConflictError,
   VoiceConnectionError,
   VoiceError,

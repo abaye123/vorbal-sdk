@@ -400,8 +400,10 @@ export class VerificationsResource {
    *
    * Costs outbound minutes: an answered call uses its duration, at least one
    * minute, and an SMS uses a message from an SMS package or, without one, an
-   * outbound minute. With none left the platform answers
-   * `403 minutes_required`.
+   * outbound minute. When nothing can pay for it the platform answers `402`
+   * with `package_required`, `package_exhausted`, `spending_limit_reached` or
+   * `payment_overdue`, raised as `VoiceBillingBlockedError`; its `message`
+   * says what to fix. Before 2026-12-11 this was `403 minutes_required`.
    *
    * Not resent after a timeout or a dropped connection: the published
    * contract does not declare `Idempotency-Key` on this operation, although

@@ -8,8 +8,12 @@ import { orgPath, type CallOptions, type ManagementTransport } from './transport
 // the Voice API's card charge, whose `amount` is in shekels: do not pass one
 // to the other.
 
-/** The pools a billing cycle meters. */
-export type BillingMeter = 'call_minutes' | 'outbound_minutes' | 'sms'
+/**
+ * The pools a billing cycle meters. `fax_line` (2026-12-11) is the sent faxes
+ * of the fax lines held, shared by the account; its overage can `block` or
+ * `continue` but not `upgrade`.
+ */
+export type BillingMeter = 'call_minutes' | 'outbound_minutes' | 'sms' | 'fax_line'
 
 /**
  * What happens when a pool runs out (2026-11-18): `block` stops usage and cuts
@@ -31,6 +35,14 @@ export type PlanProduct =
   | 'extra_number'
   | 'monthly_fee'
   | 'one_time_fee'
+  /**
+   * A monthly line for one fax number (2026-12-11): `fax_line` receives without
+   * limit and adds sent faxes to the account's pool, `fax_inbound_line` only
+   * receives. Adding a fax number needs a free line, and letting an app send
+   * from one needs a free sending line, or the request answers `409 conflict`.
+   */
+  | 'fax_line'
+  | 'fax_inbound_line'
   | (string & {})
 
 export interface BillingPackage {
@@ -38,8 +50,11 @@ export interface BillingPackage {
   plan: string
   /** The plan's name, when it has one. */
   name: string | null
-  product: 'call_minutes' | 'outbound_minutes' | 'monthly_fee' | (string & {})
-  /** Minutes it adds to the cycle; 1 for a monthly fee. */
+  product: 'call_minutes' | 'outbound_minutes' | 'monthly_fee' | 'fax_line' | 'fax_inbound_line' | (string & {})
+  /**
+   * Minutes it adds to the cycle; sent faxes for a `fax_line`; 1 for a monthly
+   * fee and a `fax_inbound_line`.
+   */
   quantity: number
   /** Agorot, before VAT. */
   amount: number
@@ -166,6 +181,12 @@ export interface UpdateBillingPatch {
      * either way.
      */
     packages?: string[] | null
+    /**
+     * Plan ids of the fax lines to hold, one per line, among those bought for
+     * this cycle: enough for every fax number, and sending lines for every fax
+     * number apps send from. Null renews the lines held. Since 2026-12-11.
+     */
+    faxLines?: string[] | null
   }
   /**
    * Per pool. `cap` is in agorot before VAT, kept when omitted, and cannot go
@@ -179,7 +200,8 @@ export interface Plan {
   id: string
   product: PlanProduct
   /**
-   * Minutes or messages it holds; 1 for a fee. For `app_license` and
+   * Minutes or messages it holds; sent faxes for a `fax_line`; 1 for a fee and
+   * for a `fax_inbound_line`. For `app_license` and
    * `extra_number`, the first license or number of the tier it applies to.
    */
   quantity: number
@@ -237,6 +259,7 @@ export class BillingResource {
           app_licenses: next.appLicenses,
           extra_numbers: next.extraNumbers,
           packages: next.packages,
+          fax_lines: next.faxLines,
         },
         overage: patch.overage?.map((o) => ({ meter: o.meter, policy: o.policy, cap: o.cap })),
       },

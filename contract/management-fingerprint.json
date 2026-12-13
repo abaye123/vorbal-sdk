@@ -377,6 +377,7 @@
             "fields": {
               "app_licenses": "integer|null",
               "extra_numbers": "integer|null",
+              "fax_lines": "array|null",
               "packages": "array|null"
             }
           },
@@ -388,7 +389,7 @@
               ],
               "fields": {
                 "cap": "integer",
-                "meter": "string[call_minutes,outbound_minutes,sms]",
+                "meter": "string[call_minutes,fax_line,outbound_minutes,sms]",
                 "policy": "string[block,continue,upgrade]"
               }
             }

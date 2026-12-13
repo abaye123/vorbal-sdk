@@ -141,8 +141,12 @@ try {
 ```
 
 Codes only the Management API returns: `mfa_required`, `number_pending`,
-`organization_not_empty`, `minutes_required`, `sms_not_receivable` and
-`number_not_verifiable`.
+`organization_not_empty`, `sms_not_receivable` and `number_not_verifiable`.
+
+Since 2026-12-11 a caller id verification that nothing can pay for answers
+**402** with `package_required`, `package_exhausted`, `spending_limit_reached`
+or `payment_overdue`, raised as `VoiceBillingBlockedError`, instead of
+`403 minutes_required`, which is no longer returned.
 
 ---
 

@@ -134,8 +134,12 @@ try {
 ```
 
 קודים שרק ה-Management API מחזיר: `mfa_required`, `number_pending`,
-`organization_not_empty`, `minutes_required`, `sms_not_receivable` ו-
-`number_not_verifiable`.
+`organization_not_empty`, `sms_not_receivable` ו-`number_not_verifiable`.
+
+מאז 2026-12-11 אימות caller id שאין במה לשלם עליו מחזיר **402** עם
+`package_required`, `package_exhausted`, `spending_limit_reached` או
+`payment_overdue`, ונזרק כ-`VoiceBillingBlockedError`, במקום
+`403 minutes_required`, שכבר לא מוחזר.
 
 ---
 

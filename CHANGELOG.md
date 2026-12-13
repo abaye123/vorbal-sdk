@@ -10,6 +10,45 @@ note which changes were forced by the platform. Those are the ones worth reading
 twice: a platform-driven change can be breaking for you even when it is only a
 patch here.
 
+## [0.5.1] - 2026-12-13
+
+Follows the platform changes of 2026-12-10 and 2026-12-11. Not probed live: a
+`402` needs an account whose billing is blocked, and the fax limit needs a used
+up fax pool.
+
+### Added
+
+- `VoiceBillingBlockedError` for `402` (platform-driven, 2026-12-11). Dialling a
+  phone number while billing blocks outbound calls, and a caller id
+  verification that nothing can pay for, answer `402` with `package_required`,
+  `package_exhausted`, `spending_limit_reached` or `payment_overdue`. It is not
+  retryable, and its `message` is the platform's own text for the account
+  owner. Before this, a `402` surfaced as a plain `VoiceError`.
+- Fax lines in billing (2026-12-11): the `fax_line` meter, the `fax_line` and
+  `fax_inbound_line` plan and package products, and `nextCycle.faxLines` in
+  `billing.update()`.
+
+### Changed
+
+- A `429` from sending a message is a `VoiceQuotaExceededError` unless its code
+  is `rate_limited`, and so is any `429` whose message names a monthly limit.
+  The platform announced "The monthly fax limit is reached" on 2026-12-11
+  without naming its code; filed as a rate limit, it would have been retried
+  until the month ended.
+- The dial refusal for blocked billing moved from `429 resource_limit_exceeded`
+  to `402`. Other monthly limits still answer `429 resource_limit_exceeded`.
+- `minutes_required` is documented as no longer returned.
+
+### Not affected
+
+- WebRTC, fax and call forwarding moved to organization entitlements
+  (2026-12-10). The library never wrapped entitlements.
+- A command that races a hangup answers `409 Session is terminating`
+  (2026-12-10), which is already a non-retryable `VoiceConflictError`.
+- A dialed leg now rings for its full `ringTimeoutSec`, trials allow 50 dial
+  attempts (read from `trial.dialAttemptLimit`), and verification refuses 056
+  and 059 numbers (2026-12-10, 2026-12-11). No change was needed.
+
 ## [0.5.0] - 2026-12-10
 
 Follows the platform from 2026-11-04 to 2026-12-08, and adds the Management API.
@@ -646,4 +685,4 @@ surface, and a wrong unit on the charge amount was corrected here.
   since the OpenAPI is currently wrong about `sample_rate` in the other
   direction.
 
-[Unreleased]: https://github.com/abaye123/vorbal-sdk/commits/main
+[Unreleased]: https://github.com/abaye123/vorbal-sdk/commits/master
