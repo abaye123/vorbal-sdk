@@ -32,8 +32,8 @@
 
 ```ts
 import { createClient } from 'redis'
-import { VoiceClient, EventRouter } from 'vorbal-sdk'
-import { RedisEventTransport, RedisDedupStore } from 'vorbal-sdk/redis'
+import { VoiceClient, EventRouter } from '@abaye123/vorbal-sdk'
+import { RedisEventTransport, RedisDedupStore } from '@abaye123/vorbal-sdk/redis'
 
 const client = createClient({ url: process.env.REDIS_URL })
 await client.connect()

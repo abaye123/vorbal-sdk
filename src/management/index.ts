@@ -1,5 +1,5 @@
 /**
- * `vorbal-sdk/management`: a typed client for the Vorbal Management API.
+ * `@abaye123/vorbal-sdk/management`: a typed client for the Vorbal Management API.
  *
  * @module
  */
@@ -159,6 +159,7 @@ export * from './billing.js'
  */
 export {
   VoiceAuthError,
+  VoiceBillingBlockedError,
   VoiceConflictError,
   VoiceConnectionError,
   VoiceError,

@@ -164,8 +164,8 @@ for (const session of await voice.reconcile()) {
 
 ```ts
 import express from 'express'
-import { VoiceClient, EventRouter } from 'vorbal-sdk'
-import { expressWebhooks } from 'vorbal-sdk/express'
+import { VoiceClient, EventRouter } from '@abaye123/vorbal-sdk'
+import { expressWebhooks } from '@abaye123/vorbal-sdk/express'
 
 const events = new EventRouter()
 const voice = new VoiceClient({ appUuid, apiKey, events })
@@ -186,7 +186,7 @@ app.post(
 Fastify is the same shape:
 
 ```ts
-import { fastifyWebhooks } from 'vorbal-sdk/fastify'
+import { fastifyWebhooks } from '@abaye123/vorbal-sdk/fastify'
 
 await app.register(fastifyWebhooks, {
   path: '/webhooks/voice',

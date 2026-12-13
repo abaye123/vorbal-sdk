@@ -16,7 +16,7 @@ export interface FastifyWebhooksOptions extends HandlerOptions {
  * Fastify plugin.
  *
  * ```ts
- * import { fastifyWebhooks } from 'vorbal-sdk/fastify'
+ * import { fastifyWebhooks } from '@abaye123/vorbal-sdk/fastify'
  *
  * await app.register(fastifyWebhooks, { appUuid, router: events })
  * ```

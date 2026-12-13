@@ -31,6 +31,14 @@ export type VoiceErrorCode =
    * seconds will not clear it. See {@link VoiceQuotaExceededError}.
    */
   | 'resource_limit_exceeded'
+  /**
+   * `402` since 2026-12-11: billing blocks outbound calls to phone numbers, or
+   * the verification of a caller id. See {@link VoiceBillingBlockedError}.
+   */
+  | 'package_required'
+  | 'package_exhausted'
+  | 'spending_limit_reached'
+  | 'payment_overdue'
   /** A fifth concurrent Session recording. See {@link VoiceRecordingLimitError}. */
   | 'concurrent_recording_limit_reached'
   /**
@@ -269,6 +277,34 @@ export class VoiceQuotaExceededError extends VoiceError {
   }
 }
 
+/**
+ * 402: billing blocks the request, and nothing was done. Since 2026-12-11.
+ *
+ * Returned by `sessions.dial()` to a phone number (calls to client identities
+ * are not affected) and by the Management API's caller id verification, with
+ * one of these codes:
+ *
+ * - `package_required`: no package for outbound calls, or the trial has ended.
+ * - `package_exhausted`: the package's or trial's outbound minutes, or the
+ *   trial's dial attempts, are used up.
+ * - `spending_limit_reached`: usage beyond the package reached its cap.
+ * - `payment_overdue`: the renewal has not been paid.
+ *
+ * The platform's `message` says exactly what happened and how to fix it, and
+ * is meant for the account owner: show it. Not retryable, and waiting for the
+ * next month does not help. Requests are accepted again about a minute after
+ * the cause is fixed, and the same `Idempotency-Key` may be reused then.
+ *
+ * Before 2026-12-11 the dial refusal was `429 resource_limit_exceeded`, which
+ * still answers for other monthly limits (see {@link VoiceQuotaExceededError}),
+ * and the verification refusal was `403 minutes_required`.
+ */
+export class VoiceBillingBlockedError extends VoiceError {
+  override get retryable(): boolean {
+    return false
+  }
+}
+
 /** 400/415/422. Malformed or semantically invalid request. */
 export class VoiceValidationError extends VoiceError {}
 
@@ -432,6 +468,8 @@ export function errorFromResponse(context: VoiceErrorContext & { operationId?: s
   // Checked before the 429 below: a spent monthly quota must not be mistaken
   // for a rate limit, or it is retried every second until the month ends.
   if (code === 'resource_limit_exceeded') return new VoiceQuotaExceededError(message, context)
+  if (status === 429 && isMessageQuota(context)) return new VoiceQuotaExceededError(message, context)
+  if (status === 402) return new VoiceBillingBlockedError(message, context)
   if (code === 'concurrent_recording_limit_reached') return new VoiceRecordingLimitError(message, context)
   if (code === 'rate_limited' || status === 429) return new VoiceRateLimitError(message, context)
   // A broken audio URL is not a platform outage, and conflating the two costs a
@@ -471,6 +509,24 @@ export function errorFromResponse(context: VoiceErrorContext & { operationId?: s
     default:
       return new VoiceError(message, context)
   }
+}
+
+/**
+ * A `429` from sending a message that is not a rate limit.
+ *
+ * Since 2026-12-11 a fax sent after the account's fax pool is used up answers
+ * `429` with "The monthly fax limit is reached". The changelog announces it
+ * without naming its `code`, and the published contract does not list it yet.
+ * If it is not `resource_limit_exceeded`, the status alone would make it a
+ * retryable rate limit, and a sleep-and-retry loop would spin on it until the
+ * month ends. So on the send-message route only an explicit `rate_limited`
+ * stays a rate limit, and a message naming a monthly limit is a quota anywhere.
+ */
+function isMessageQuota(context: VoiceErrorContext): boolean {
+  const code = context.body?.code
+  if (code === 'rate_limited') return false
+  if (/\bmonthly\b.*\blimit\b/i.test(messageOf(context.body))) return true
+  return context.method === 'POST' && /\/messages\/?(\?|$)/.test(context.path)
 }
 
 /**

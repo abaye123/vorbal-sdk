@@ -3,14 +3,14 @@
 ה-Voice API מנהל שיחות בתוך אפליקציה אחת. ה-Management API מנהל את החשבון שסביבן:
 הארגון, האפליקציות, המפתחות, המספרים, זיהויי השולח, החברים, יומן הביקורת, פניות
 התמיכה, השימוש והחיוב. הספרייה עוטפת אותו כנקודת כניסה נפרדת,
-`vorbal-sdk/management`, כך שקוד שרק מוציא שיחות לא טוען אותו בכלל.
+`@abaye123/vorbal-sdk/management`, כך שקוד שרק מוציא שיחות לא טוען אותו בכלל.
 
 ---
 
 ## התחברות
 
 ```ts
-import { ManagementClient } from 'vorbal-sdk/management'
+import { ManagementClient } from '@abaye123/vorbal-sdk/management'
 
 const mgmt = new ManagementClient({ apiKey: process.env.VORBAL_ORG_KEY! })
 ```
@@ -117,7 +117,7 @@ await acme.apps.create({ description: 'IVR' }, { idempotencyKey: 'create-ivr-app
 לתמיכה יכולה לצטט אותו ישירות:
 
 ```ts
-import { VoiceError } from 'vorbal-sdk/management'
+import { VoiceError } from '@abaye123/vorbal-sdk/management'
 
 try {
   await acme.verifications.create({ number: '+18005550100' })
@@ -134,8 +134,12 @@ try {
 ```
 
 קודים שרק ה-Management API מחזיר: `mfa_required`, `number_pending`,
-`organization_not_empty`, `minutes_required`, `sms_not_receivable` ו-
-`number_not_verifiable`.
+`organization_not_empty`, `sms_not_receivable` ו-`number_not_verifiable`.
+
+מאז 2026-12-11 אימות caller id שאין במה לשלם עליו מחזיר **402** עם
+`package_required`, `package_exhausted`, `spending_limit_reached` או
+`payment_overdue`, ונזרק כ-`VoiceBillingBlockedError`, במקום
+`403 minutes_required`, שכבר לא מוחזר.
 
 ---
 

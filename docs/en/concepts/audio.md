@@ -141,7 +141,7 @@ much harder to diagnose than an error at the call site.
 
 ### A working implementation
 
-`EdgeTtsAudioSource`, under `vorbal-sdk/tts`, uses the Microsoft Edge
+`EdgeTtsAudioSource`, under `@abaye123/vorbal-sdk/tts`, uses the Microsoft Edge
 read-aloud voices. Free, no API key, and genuinely good Hebrew voices, which is
 why it is the one that ships.
 
@@ -150,7 +150,7 @@ npm install msedge-tts ffmpeg-static
 ```
 
 ```ts
-import { EdgeTtsAudioSource } from 'vorbal-sdk/tts'
+import { EdgeTtsAudioSource } from '@abaye123/vorbal-sdk/tts'
 
 const audio = new EdgeTtsAudioSource({
   cacheDir: './public/tts',

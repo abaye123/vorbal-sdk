@@ -9,7 +9,7 @@ import {
 } from '../errors.js'
 
 /**
- * The stable error codes the Management API documents, as of 2026-12-08.
+ * The stable error codes the Management API documents, as of 2026-12-11.
  *
  * Errors are still raised as the library's {@link VoiceError} classes, chosen by
  * status and code exactly as on the Voice API, so one `catch` handles both. The
@@ -19,8 +19,10 @@ import {
  * - `number_pending` (409, with `retry_after`): the number's previous change is
  *   still being applied. Retried by the transport, see {@link ManagementTransport}.
  * - `organization_not_empty` (409): the organization still has apps or children.
- * - `minutes_required` (403): no outbound minutes left to verify a number.
- *   Replaced `messages_required` on 2026-11-29.
+ * - `package_required`, `package_exhausted`, `spending_limit_reached`,
+ *   `payment_overdue` (402): nothing can pay for a caller id verification.
+ *   Raised as `VoiceBillingBlockedError`. Since 2026-12-11, replacing
+ *   `403 minutes_required`, which is no longer returned.
  * - `sms_not_receivable` (422): the number cannot receive the SMS of a
  *   verification. Nothing is charged; verify by call instead. Since 2026-11-29.
  * - `number_not_verifiable` (400): not an Israeli landline or mobile number.
@@ -39,6 +41,11 @@ export type ManagementErrorCode =
   | 'number_unavailable'
   | 'payload_too_large'
   | 'rate_limited'
+  | 'package_required'
+  | 'package_exhausted'
+  | 'spending_limit_reached'
+  | 'payment_overdue'
+  /** No longer returned since 2026-12-11: see the `402` codes above. */
   | 'minutes_required'
   | 'sms_not_receivable'
   | 'number_not_verifiable'
