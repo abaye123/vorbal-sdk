@@ -1,6 +1,6 @@
 {
   "name": "@abaye123/vorbal-sdk",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Typed Node client for the Voice Platform telephony API",
   "type": "module",
   "license": "LGPL-3.0-or-later",

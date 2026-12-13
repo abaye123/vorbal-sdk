@@ -10,6 +10,14 @@ note which changes were forced by the platform. Those are the ones worth reading
 twice: a platform-driven change can be breaking for you even when it is only a
 patch here.
 
+## [0.5.2] - 2026-12-13
+
+No change to the library.
+
+- Releases are published to npm from GitHub Actions through npm Trusted
+  Publishing when a `v*` tag is pushed, so each version carries a provenance
+  statement linking it to the commit and the run that built it.
+
 ## [0.5.1] - 2026-12-13
 
 Follows the platform changes of 2026-12-10 and 2026-12-11. Not probed live: a
