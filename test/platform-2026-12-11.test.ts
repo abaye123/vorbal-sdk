@@ -6,7 +6,10 @@ import {
   VoiceRateLimitError,
   errorFromResponse,
 } from '../src/index.js'
-import { ManagementClient, VoiceBillingBlockedError as ManagementBillingBlockedError } from '../src/management/index.js'
+import {
+  ManagementClient,
+  VoiceBillingBlockedError as ManagementBillingBlockedError,
+} from '../src/management/index.js'
 
 /**
  * The platform changes of 2026-12-11: billing blocks answer `402`, a monthly
